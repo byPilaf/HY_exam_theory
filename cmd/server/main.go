@@ -44,6 +44,9 @@ func main() {
 	if err := db.InitSchema(gormDB); err != nil {
 		log.Fatal("初始化数据表失败", zap.Error(err))
 	}
+	if err := db.InitSchemaComments(gormDB); err != nil {
+		log.Warn("同步数据表与字段注释失败（不影响启动）", zap.Error(err))
+	}
 
 	// 依赖装配
 	txManager := db.NewTxManager(gormDB)

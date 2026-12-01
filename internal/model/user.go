@@ -3,42 +3,42 @@ package model
 import "time"
 
 const (
-	UserSourceLocal = "local"
-	UserSourceHost  = "host"
+	UserSourceLocal = "local" // 本系统自建人员（独立模式）
+	UserSourceHost  = "host"  // 外部宿主同步人员（组件模式）
 
-	UserStatusDisabled = 0
-	UserStatusActive   = 1
+	UserStatusDisabled int16 = 0 // 停用
+	UserStatusActive   int16 = 1 // 正常
 )
 
 // User 人员主表（独立模式）兼组件镜像表（组件模式）。
 // 所有非空字段保持值类型，不写 gorm:"default:..."，避免零值被忽略。
 type User struct {
-	UserID       string     `gorm:"column:user_id;primaryKey" json:"user_id"`
-	Source       string     `gorm:"column:source" json:"source"`
-	ExternalID   string     `gorm:"column:external_id" json:"external_id"`
-	IdentityNo   string     `gorm:"column:identity_no" json:"identity_no"`
-	Account      string     `gorm:"column:account" json:"account"`
-	PasswordHash string     `gorm:"column:password_hash" json:"-"`
-	Name         string     `gorm:"column:name" json:"name"`
-	DeptName     string     `gorm:"column:dept_name" json:"dept_name"`
-	Role         string     `gorm:"column:role" json:"role"` // admin | manager | examinee
-	Status       int16      `gorm:"column:status" json:"status"`
-	CreateAt     time.Time  `gorm:"column:create_at" json:"create_at"`
-	UpdateAt     time.Time  `gorm:"column:update_at" json:"update_at"`
-	DeleteAt     *time.Time `gorm:"column:delete_at" json:"-"`
+	UserID       string     `gorm:"column:user_id;primaryKey" json:"user_id"` // 人员主键 UUID
+	Source       string     `gorm:"column:source" json:"source"`              // 人员来源：local 本系统 / host 宿主同步
+	ExternalID   string     `gorm:"column:external_id" json:"external_id"`    // 外部宿主系统用户 ID（独立模式为空）
+	IdentityNo   string     `gorm:"column:identity_no" json:"identity_no"`    // 证件号/工号（跨系统唯一对齐键，统一大写）
+	Account      string     `gorm:"column:account" json:"account"`            // 登录账号（独立模式使用）
+	PasswordHash string     `gorm:"column:password_hash" json:"-"`            // bcrypt 密码哈希（组件模式可为空）
+	Name         string     `gorm:"column:name" json:"name"`                  // 姓名
+	DeptName     string     `gorm:"column:dept_name" json:"dept_name"`        // 所属部门/单位名称
+	Role         string     `gorm:"column:role" json:"role"`                  // 角色：admin 管理员 / manager 考务教员 / examinee 考生
+	Status       int16      `gorm:"column:status" json:"status"`              // 账号状态：1 正常 / 0 停用
+	CreateAt     time.Time  `gorm:"column:create_at" json:"create_at"`        // 创建时间
+	UpdateAt     time.Time  `gorm:"column:update_at" json:"update_at"`        // 更新时间
+	DeleteAt     *time.Time `gorm:"column:delete_at" json:"-"`                // 软删除时间（为空表示未删除）
 }
 
 func (User) TableName() string { return "exam_theory_user" }
 
-// File 题图等上传文件元数据。
+// File 题图等上传文件元数据表。
 type File struct {
-	FileID   string    `gorm:"column:file_id;primaryKey" json:"file_id"`
-	FileName string    `gorm:"column:file_name" json:"file_name"`
-	FileType string    `gorm:"column:file_type" json:"file_type"`
-	FileSize int64     `gorm:"column:file_size" json:"file_size"`
-	FilePath string    `gorm:"column:file_path" json:"file_path"`
-	FileHash string    `gorm:"column:file_hash" json:"file_hash"`
-	CreateAt time.Time `gorm:"column:create_at" json:"create_at"`
+	FileID   string    `gorm:"column:file_id;primaryKey" json:"file_id"` // 文件主键 UUID
+	FileName string    `gorm:"column:file_name" json:"file_name"`        // 原始文件名
+	FileType string    `gorm:"column:file_type" json:"file_type"`        // 文件扩展名（不含点，如 png/jpg）
+	FileSize int64     `gorm:"column:file_size" json:"file_size"`        // 文件大小（字节）
+	FilePath string    `gorm:"column:file_path" json:"file_path"`        // 相对访问路径（如 /uploads/question/xxx.png）
+	FileHash string    `gorm:"column:file_hash" json:"file_hash"`        // 文件内容 SHA256 哈希（用于去重）
+	CreateAt time.Time `gorm:"column:create_at" json:"create_at"`        // 上传时间
 }
 
 func (File) TableName() string { return "exam_theory_file" }
