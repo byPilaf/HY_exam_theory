@@ -1,0 +1,20 @@
+# Binaries
+/bin/
+*.exe
+*.out
+
+# Logs & runtime data
+/logs/
+/storage/
+*.log
+
+# Local env / private configs
+conf/local.yaml
+conf/*.local.yaml
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp

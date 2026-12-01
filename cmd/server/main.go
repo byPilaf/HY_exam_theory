@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"exam-theory/internal/api"
+	"exam-theory/internal/auth"
+	"exam-theory/internal/config"
+	"exam-theory/internal/db"
+	"exam-theory/internal/logger"
+	"exam-theory/internal/port"
+	"exam-theory/internal/repo"
+	"exam-theory/internal/sink"
+	"exam-theory/internal/storage"
+
+	"go.uber.org/zap"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "加载配置失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	log, err := logger.New(cfg.Log)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "初始化日志失败: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() { _ = log.Sync() }()
+
+	gormDB, err := db.Open(cfg.Database)
+	if err != nil {
+		log.Fatal("连接数据库失败", zap.Error(err))
+	}
+	if err := db.InitSchema(gormDB); err != nil {
+		log.Fatal("初始化数据表失败", zap.Error(err))
+	}
+
+	// 依赖装配
+	txManager := db.NewTxManager(gormDB)
+	userRepo := repo.NewUserRepo(gormDB)
+	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
+
+	var authenticator port.Authenticator = localJWT
+	var resultSink port.ResultSink = sink.NewNoopResultSink()
+	var fileStore port.FileStore = storage.NewLocalFileStore(cfg.File.StorageDir, cfg.File.PublicPrefix)
+	_, _, _ = txManager, resultSink, fileStore // 后续接入业务 Service 时直接注入
+
+	if cfg.Mode == config.ModeStandalone {
+		created, err := userRepo.EnsureInitAdmin(
+			context.Background(),
+			cfg.Auth.InitAdminAccount,
+			cfg.Auth.InitAdminPassword,
+			cfg.Auth.InitAdminName,
+		)
+		if err != nil {
+			log.Fatal("初始化默认管理员失败", zap.Error(err))
+		}
+		if created {
+			log.Info("已创建默认管理员账号", zap.String("account", cfg.Auth.InitAdminAccount))
+		}
+	}
+
+	engine := api.NewEngine(api.RouterDeps{
+		Config:        cfg,
+		Authenticator: authenticator,
+		LocalJWT:      localJWT,
+		Users:         userRepo,
+	})
+
+	srv := &http.Server{
+		Addr:         fmt.Sprintf(":%d", cfg.Server.Port),
+		Handler:      engine,
+		ReadTimeout:  time.Duration(cfg.Server.ReadTimeoutSec) * time.Second,
+		WriteTimeout: time.Duration(cfg.Server.WriteTimeoutSec) * time.Second,
+	}
+
+	go func() {
+		log.Info("exam-theory 服务已启动",
+			zap.String("mode", cfg.Mode),
+			zap.Int("port", cfg.Server.Port),
+			zap.String("db_driver", cfg.Database.Driver),
+		)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal("HTTP 服务异常退出", zap.Error(err))
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Error("服务关闭超时", zap.Error(err))
+	}
+	log.Info("exam-theory 服务已安全退出")
+}

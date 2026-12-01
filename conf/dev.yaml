@@ -1,0 +1,39 @@
+# 运行模式：standalone（独立服务）| component（组件模式，后续扩展）
+mode: standalone
+
+server:
+  port: 9100
+  gin_mode: debug # debug | release | test
+  read_timeout_sec: 30
+  write_timeout_sec: 60
+
+database:
+  # postgres（PG 14）| opengauss（OpenGauss 6.0.6 PG兼容模式）| mysql（预留）
+  driver: postgres
+  host: 127.0.0.1
+  port: 5432
+  user: postgres
+  password: ""
+  dbname: exam_theory
+  sslmode: disable
+  timezone: Asia/Shanghai
+  max_open_conns: 50
+  max_idle_conns: 10
+  conn_max_lifetime_min: 60
+  log_level: warn # silent | error | warn | info
+
+auth:
+  jwt_secret: "change-me-in-production-exam-theory-secret"
+  jwt_expire_hours: 24
+  # 默认初始化超级管理员（仅当系统无任何管理员时创建）
+  init_admin_account: "admin"
+  init_admin_password: "ChangeMe@123"
+  init_admin_name: "系统管理员"
+
+file:
+  storage_dir: "./storage/uploads"
+  public_prefix: "/uploads"
+
+log:
+  level: info # debug | info | warn | error
+  development: true
