@@ -26,7 +26,7 @@
 | **Go Module** | `exam-theory`（或按实际 Git 仓库路径调整） |
 | **Web 框架** | Gin（`github.com/gin-gonic/gin`） |
 | **配置与日志** | Viper + pflag（YAML），Zap 日志 |
-| **前端技术栈** | Vue 3 + TypeScript + Element Plus + Vite（可参考原仓库 `prototype/training-content-api/src/views/Theory*.vue`） |
+| **前端定位** | **不做正式业务前端**（由专门前端同学开发）；本仓库聚焦 Go 后端 API、OpenAPI 3.0 文档（`api-spec/`），最多提供极简接口联调测试页 |
 | **数据表前缀** | 所有表名**统一以 `exam_theory_` 开头** |
 | **主键规范** | 所有表主键统一为 **UUID**（由 Go 应用层 `github.com/google/uuid` 生成，不依赖数据库自增或 `gen_random_uuid()`） |
 | **目标数据库** | **PostgreSQL 14**、**OpenGauss 6.0.6**（PG 兼容模式）；预留小概率兼容 **MySQL 8** 的能力 |
@@ -200,10 +200,8 @@
   - `logic/theory_bank.go`、`logic/theory_paper.go`、`logic/theory_import.go`、`logic/theory_meta.go`
   - `logic/theory_practice.go`（改动极小）
   - `logic/theory_attempt.go`（保留开考抽题快照、单题保存、交卷判分、超时自动交卷协程、监考收卷、作废与导出；去掉 `theoryWriteBack` 改为调 `ResultSink`）
-- **前端页面参考**：
-  - `prototype/training-content-api/src/theory-api.ts`
-  - `prototype/training-content-api/src/views/TheoryBanks.vue`、`TheoryPapers.vue`、`TheoryRecords.vue`、`TheoryStudent.vue`、`TheoryPractice.vue`、`TheoryPracticeRunner.vue`
-  - 新增页面：登录页、人员管理页、考核场次与二维码管理页、扫码入口中转页（`/exam/join/:code`）。
+- **接口文档与契约参考**：
+  - `api-spec/theory.openapi.json`（字段命名、请求/响应结构参考；本仓库输出独立精简后的 `api-spec/exam-theory.openapi.json` 交付前端同学）。
 
 ---
 

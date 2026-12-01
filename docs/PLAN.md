@@ -123,14 +123,13 @@
 
 ---
 
-## Phase 7：前端独立应用（Vue 3 + Element Plus）
+## Phase 7：OpenAPI 接口文档与轻量级联调测试页
 
-**目标**：提供完整的独立考核前端（PC 管理端 + 兼容移动端扫码答题页）。
+**目标**：面向专门的前端同学交付清晰、可直接导入（Apifox / Swagger / Postman）的接口契约文档，以及可选的轻量联调页（不做正式业务前端）。
 
-- [ ] 初始化 `web/`（Vue 3 + TypeScript + Element Plus + Vite）
-- [ ] 迁移并精简原仓库 6 个理论页面（题库、试卷、答卷记录、学员考试、理论练习、答题器）
-- [ ] 新增页面：登录页（支持 `?redirect=` 回跳）、人员管理页、考核场次与二维码展示/下载页、扫码入口中转页 `/#/exam/join/:code`
-- [ ] 预留 `?embed=1` 无壳嵌入布局开关（隐藏顶栏与侧边栏）
+- [ ] 输出规范的 OpenAPI 3.0 文档（`api-spec/exam-theory.openapi.json`），覆盖全部接口的请求/响应示例、字段注释、状态码与错误说明
+- [ ] 提供 Excel 导入模板下载（人员导入模板、题库导入模板、考生名单导入模板）
+- [ ] （可选）提供一个极简的接口调试/联调页面（或内嵌 Swagger UI / 单页 HTML 测试器），便于后端自测登录、上传、二维码解析与答题流程
 
 ---
 
@@ -142,4 +141,4 @@
 - [ ] 实现 `exam_theory_user` 的 JIT 懒同步 + `/api/internal/users/sync` 批量同步接口
 - [ ] 实现 `/api/internal/exams/*` 内部管理接口（宿主创建考核场次、推送考生名单、查询成绩）
 - [ ] 实现 `WebhookResultSink`（事务内写 Outbox + 后台 HMAC 签名回调与失败重试）
-- [ ] 前端完成 `iframe + ticket + postMessage` 嵌入协议联调
+- [ ] 补齐组件模式接入文档（SSO 票据交换、Webhook 验签、前端嵌入路由约定供前端同学参考）
