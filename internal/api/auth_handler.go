@@ -12,26 +12,31 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+// AuthHandler 认证相关 HTTP 处理器（独立模式登录与当前身份查询）。
 type AuthHandler struct {
-	users *repo.UserRepo
-	jwt   *auth.LocalJWTAuth
+	users *repo.UserRepo     // 人员数据访问层
+	jwt   *auth.LocalJWTAuth // 本地 JWT 签发器
 }
 
+// NewAuthHandler 创建认证处理器实例。
 func NewAuthHandler(users *repo.UserRepo, jwtAuth *auth.LocalJWTAuth) *AuthHandler {
 	return &AuthHandler{users: users, jwt: jwtAuth}
 }
 
+// loginRequest 登录请求入参。
 type loginRequest struct {
-	Account  string `json:"account"`
-	Password string `json:"password"`
+	Account  string `json:"account"`  // 登录账号或证件号
+	Password string `json:"password"` // 登录密码
 }
 
+// loginResponse 登录成功返回结构。
 type loginResponse struct {
-	Token     string         `json:"token"`
-	ExpiresAt string         `json:"expires_at"`
-	User      port.Principal `json:"user"`
+	Token     string         `json:"token"`      // JWT 访问凭证
+	ExpiresAt string         `json:"expires_at"` // 凭证过期时间（YYYY-MM-DD HH:mm:ss）
+	User      port.Principal `json:"user"`       // 当前登录用户身份信息
 }
 
+// Login 校验账号密码并签发独立模式 JWT。
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req loginRequest
 	if !DecodeJSON(c, &req) {
@@ -80,6 +85,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	})
 }
 
+// Me 返回当前已认证用户的标准身份信息。
 func (h *AuthHandler) Me(c *gin.Context) {
 	principal, ok := auth.GetPrincipal(c)
 	if !ok {

@@ -18,10 +18,11 @@ import (
 
 // LocalFileStore 独立模式默认本地磁盘存储实现。
 type LocalFileStore struct {
-	baseDir      string
-	publicPrefix string
+	baseDir      string // 磁盘存储根目录
+	publicPrefix string // 对外静态访问前缀
 }
 
+// NewLocalFileStore 创建本地文件存储器实例。
 func NewLocalFileStore(baseDir, publicPrefix string) *LocalFileStore {
 	return &LocalFileStore{
 		baseDir:      baseDir,
@@ -29,6 +30,7 @@ func NewLocalFileStore(baseDir, publicPrefix string) *LocalFileStore {
 	}
 }
 
+// Save 将上传文件流写入本地子目录，同时计算文件大小与 SHA256 哈希。
 func (s *LocalFileStore) Save(_ context.Context, subDir, originalName string, content io.Reader) (*port.StoredFile, error) {
 	ext := strings.ToLower(filepath.Ext(originalName))
 	safeSubDir := filepath.Clean(strings.TrimSpace(subDir))

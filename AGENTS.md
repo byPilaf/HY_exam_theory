@@ -30,7 +30,7 @@
 | **数据表前缀** | 所有表名**统一以 `exam_theory_` 开头** |
 | **主键规范** | 所有表主键统一为 **UUID**（由 Go 应用层 `github.com/google/uuid` 生成，不依赖数据库自增或 `gen_random_uuid()`） |
 | **目标数据库** | **PostgreSQL 14**、**OpenGauss 6.0.6**（PG 兼容模式）；预留小概率兼容 **MySQL 8** 的能力 |
-| **代码与库表注释** | 中文注释；**所有 Model/DTO 字段必须带字段注释**，新增表或字段时同步维护 `internal/db/schema_comments.go` 中的数据库表注释与字段注释（`COMMENT ON TABLE/COLUMN`） |
+| **代码与库表注释** | 中文注释；**所有结构体/接口、结构体字段、导出方法/函数必须带清晰中文注释**，新增表或字段时同步维护 `internal/db/schema_comments.go` 中的数据库表注释与字段注释（`COMMENT ON TABLE/COLUMN`） |
 
 ---
 

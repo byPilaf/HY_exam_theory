@@ -9,57 +9,63 @@ import (
 )
 
 const (
-	ModeStandalone = "standalone"
-	ModeComponent  = "component"
+	ModeStandalone = "standalone" // 独立服务模式
+	ModeComponent  = "component"  // 组件集成模式（后续扩展）
 )
 
+// Config 系统根配置结构，对应 conf/<name>.yaml。
 type Config struct {
-	Mode     string         `mapstructure:"mode"`
-	Server   ServerConfig   `mapstructure:"server"`
-	Database DatabaseConfig `mapstructure:"database"`
-	Auth     AuthConfig     `mapstructure:"auth"`
-	File     FileConfig     `mapstructure:"file"`
-	Log      LogConfig      `mapstructure:"log"`
+	Mode     string         `mapstructure:"mode"`     // 运行模式：standalone | component
+	Server   ServerConfig   `mapstructure:"server"`   // HTTP 服务配置
+	Database DatabaseConfig `mapstructure:"database"` // 数据库连接配置
+	Auth     AuthConfig     `mapstructure:"auth"`     // 认证与默认管理员配置
+	File     FileConfig     `mapstructure:"file"`     // 文件存储与访问路径配置
+	Log      LogConfig      `mapstructure:"log"`      // 日志输出配置
 }
 
+// ServerConfig HTTP 服务监听与超时配置。
 type ServerConfig struct {
-	Port            int    `mapstructure:"port"`
-	GinMode         string `mapstructure:"gin_mode"`
-	ReadTimeoutSec  int    `mapstructure:"read_timeout_sec"`
-	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"`
+	Port            int    `mapstructure:"port"`              // 监听端口
+	GinMode         string `mapstructure:"gin_mode"`          // Gin 运行模式：debug | release | test
+	ReadTimeoutSec  int    `mapstructure:"read_timeout_sec"`  // 请求读取超时（秒）
+	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"` // 响应写入超时（秒）
 }
 
+// DatabaseConfig 数据库连接与连接池配置。
 type DatabaseConfig struct {
-	Driver             string `mapstructure:"driver"` // postgres | opengauss | mysql
-	Host               string `mapstructure:"host"`
-	Port               int    `mapstructure:"port"`
-	User               string `mapstructure:"user"`
-	Password           string `mapstructure:"password"`
-	DBName             string `mapstructure:"dbname"`
-	SSLMode            string `mapstructure:"sslmode"`
-	TimeZone           string `mapstructure:"timezone"`
-	MaxOpenConns       int    `mapstructure:"max_open_conns"`
-	MaxIdleConns       int    `mapstructure:"max_idle_conns"`
-	ConnMaxLifetimeMin int    `mapstructure:"conn_max_lifetime_min"`
-	LogLevel           string `mapstructure:"log_level"`
+	Driver             string `mapstructure:"driver"`                // 驱动类型：postgres | opengauss | mysql
+	Host               string `mapstructure:"host"`                  // 数据库主机地址
+	Port               int    `mapstructure:"port"`                  // 数据库端口
+	User               string `mapstructure:"user"`                  // 数据库用户名
+	Password           string `mapstructure:"password"`              // 数据库密码
+	DBName             string `mapstructure:"dbname"`                // 数据库名
+	SSLMode            string `mapstructure:"sslmode"`               // SSL 模式（默认 disable）
+	TimeZone           string `mapstructure:"timezone"`              // 时区（默认 Asia/Shanghai）
+	MaxOpenConns       int    `mapstructure:"max_open_conns"`        // 最大打开连接数
+	MaxIdleConns       int    `mapstructure:"max_idle_conns"`        // 最大空闲连接数
+	ConnMaxLifetimeMin int    `mapstructure:"conn_max_lifetime_min"` // 连接最大存活时间（分钟）
+	LogLevel           string `mapstructure:"log_level"`             // GORM 日志级别：silent | error | warn | info
 }
 
+// AuthConfig JWT 签发与初始管理员配置。
 type AuthConfig struct {
-	JWTSecret         string `mapstructure:"jwt_secret"`
-	JWTExpireHours    int    `mapstructure:"jwt_expire_hours"`
-	InitAdminAccount  string `mapstructure:"init_admin_account"`
-	InitAdminPassword string `mapstructure:"init_admin_password"`
-	InitAdminName     string `mapstructure:"init_admin_name"`
+	JWTSecret         string `mapstructure:"jwt_secret"`          // JWT HS256 签名密钥
+	JWTExpireHours    int    `mapstructure:"jwt_expire_hours"`    // JWT 有效期（小时）
+	InitAdminAccount  string `mapstructure:"init_admin_account"`  // 首次启动初始化管理员账号
+	InitAdminPassword string `mapstructure:"init_admin_password"` // 首次启动初始化管理员密码
+	InitAdminName     string `mapstructure:"init_admin_name"`     // 首次启动初始化管理员姓名
 }
 
+// FileConfig 本地文件上传目录与对外访问前缀配置。
 type FileConfig struct {
-	StorageDir   string `mapstructure:"storage_dir"`
-	PublicPrefix string `mapstructure:"public_prefix"`
+	StorageDir   string `mapstructure:"storage_dir"`   // 磁盘存储根目录
+	PublicPrefix string `mapstructure:"public_prefix"` // 静态访问 URL 前缀
 }
 
+// LogConfig Zap 日志级别与模式配置。
 type LogConfig struct {
-	Level       string `mapstructure:"level"`
-	Development bool   `mapstructure:"development"`
+	Level       string `mapstructure:"level"`       // 日志级别：debug | info | warn | error
+	Development bool   `mapstructure:"development"` // 是否开启开发模式（控制台彩色输出）
 }
 
 // Load 解析命令行参数 --conf=dev 并加载对应 conf/<name>.yaml。
@@ -94,6 +100,7 @@ func LoadByName(name string) (*Config, error) {
 	return &cfg, nil
 }
 
+// applyDefaults 为未显式填写的配置项填充安全默认值。
 func (c *Config) applyDefaults() {
 	if c.Mode == "" {
 		c.Mode = ModeStandalone

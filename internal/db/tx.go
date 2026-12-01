@@ -10,14 +10,16 @@ type txContextKey struct{}
 
 // TxManager 统一事务管理接口，Service 层无需感知 *gorm.DB。
 type TxManager interface {
+	// InTx 在单个数据库事务内执行 fn，返回非 nil 错误时自动回滚。
 	InTx(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
 // GormTxManager 基于 GORM v2 的 Context 事务透传实现。
 type GormTxManager struct {
-	db *gorm.DB
+	db *gorm.DB // 底层 GORM 连接实例
 }
 
+// NewTxManager 创建事务管理器实例。
 func NewTxManager(db *gorm.DB) *GormTxManager {
 	return &GormTxManager{db: db}
 }

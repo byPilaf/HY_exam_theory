@@ -14,10 +14,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// UserRepo 人员数据访问层（操作 exam_theory_user）。
 type UserRepo struct {
 	BaseRepo
 }
 
+// NewUserRepo 创建人员 Repository 实例。
 func NewUserRepo(base *gorm.DB) *UserRepo {
 	return &UserRepo{BaseRepo: NewBaseRepo(base)}
 }
@@ -46,6 +48,7 @@ func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (
 	return &user, nil
 }
 
+// Create 新增人员记录，自动补全 UUID 与时间戳。
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	now := time.Now()
 	if user.UserID == "" {
@@ -58,7 +61,7 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	return r.DB(ctx).Create(user).Error
 }
 
-// UpdateProfile 使用显式 Select 白名单更新，确保空字符串或 0 值不会被 GORM 忽略。
+// UpdateProfile 使用显式 Select 白名单更新人员资料，确保空字符串或 0 值不会被 GORM 忽略。
 func (r *UserRepo) UpdateProfile(ctx context.Context, user *model.User) error {
 	user.UpdateAt = time.Now()
 	return r.DB(ctx).
@@ -68,7 +71,7 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, user *model.User) error {
 		Updates(user).Error
 }
 
-// UpdateStatus 局部状态更新使用 map[string]any，避免 status=0 被忽略。
+// UpdateStatus 局部更新账号启用/停用状态（使用 map 避免 status=0 被忽略）。
 func (r *UserRepo) UpdateStatus(ctx context.Context, userID string, status int16) error {
 	return r.DB(ctx).
 		Model(&model.User{}).
@@ -117,7 +120,7 @@ func (r *UserRepo) EnsureInitAdmin(ctx context.Context, account, password, name 
 	return true, nil
 }
 
-// IsNotFound 判断是否为记录不存在错误。
+// IsNotFound 判断是否为 GORM 记录不存在错误。
 func IsNotFound(err error) bool {
 	return errors.Is(err, gorm.ErrRecordNotFound)
 }

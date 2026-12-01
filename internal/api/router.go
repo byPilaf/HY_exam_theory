@@ -14,12 +14,13 @@ import (
 
 // RouterDeps 汇总路由层所需依赖，方便未来以 Go 包方式嵌入宿主项目时直接复用。
 type RouterDeps struct {
-	Config        *config.Config
-	Authenticator port.Authenticator
-	LocalJWT      *auth.LocalJWTAuth
-	Users         *repo.UserRepo
+	Config        *config.Config     // 全局配置
+	Authenticator port.Authenticator // 认证器端口（独立模式/组件模式可替换）
+	LocalJWT      *auth.LocalJWTAuth // 独立模式本地 JWT 签发器
+	Users         *repo.UserRepo     // 人员数据访问层
 }
 
+// NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
 func NewEngine(deps RouterDeps) *gin.Engine {
 	gin.SetMode(deps.Config.Server.GinMode)
 	r := gin.New()
