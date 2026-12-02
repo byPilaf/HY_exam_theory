@@ -8,9 +8,11 @@
 /storage/
 *.log
 
-# Local env / private configs
-conf/local.yaml
-conf/*.local.yaml
+# Local env / private configs（仅提交 *.example.yaml 模板，本地实际配置不入库）
+conf/*.yaml
+conf/*.yml
+!conf/*.example.yaml
+!conf/*.example.yml
 .env
 .env.local
 
