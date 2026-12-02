@@ -15,12 +15,13 @@ import (
 
 // RouterDeps 汇总路由层所需依赖，方便未来以 Go 包方式嵌入宿主项目时直接复用。
 type RouterDeps struct {
-	Config        *config.Config       // 全局配置
-	Authenticator port.Authenticator   // 认证器端口（独立模式/组件模式可替换）
-	LocalJWT      *auth.LocalJWTAuth   // 独立模式本地 JWT 签发器
-	Users         *repo.UserRepo       // 人员数据访问层
-	UserService   *service.UserService // 人员业务服务
-	FileService   *service.FileService // 文件上传业务服务
+	Config              *config.Config               // 全局配置
+	Authenticator       port.Authenticator           // 认证器端口（独立模式/组件模式可替换）
+	LocalJWT            *auth.LocalJWTAuth           // 独立模式本地 JWT 签发器
+	Users               *repo.UserRepo               // 人员数据访问层
+	UserService         *service.UserService         // 人员业务服务
+	UserRegisterService *service.UserRegisterService // 自助注册与审批业务服务
+	FileService         *service.FileService         // 文件上传业务服务
 }
 
 // NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
@@ -51,13 +52,17 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 
 // RegisterRoutes 挂载全部业务路由到指定 RouterGroup。
 func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
-	authHandler := NewAuthHandler(deps.Users, deps.LocalJWT, deps.UserService)
+	authHandler := NewAuthHandler(deps.Users, deps.LocalJWT, deps.UserService, deps.UserRegisterService)
 	userHandler := NewUserHandler(deps.UserService)
+	registerHandler := NewUserRegisterHandler(deps.UserRegisterService)
 	fileHandler := NewFileHandler(deps.FileService)
 
-	// 公开认证接口（独立模式登录）
+	// 公开认证接口（独立模式登录与自助注册）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
 		root.POST("/auth/login", authHandler.Login)
+		if deps.UserRegisterService != nil {
+			root.POST("/auth/register", authHandler.Register)
+		}
 	}
 
 	authed := root.Group("", AuthMiddleware(deps.Authenticator))
@@ -81,6 +86,12 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 		adminUser.POST("/status", userHandler.Status)
 		adminUser.POST("/reset_password", userHandler.ResetPassword)
 		adminUser.POST("/import", userHandler.Import)
+		if deps.UserRegisterService != nil {
+			adminRegister := adminUser.Group("/register")
+			adminRegister.POST("/list", registerHandler.List)
+			adminRegister.POST("/approve", registerHandler.Approve)
+			adminRegister.POST("/reject", registerHandler.Reject)
+		}
 	}
 
 	// 学员端路由分组（任意已登录用户）：后续在此挂载扫码直考 resolve、开考/答题/交卷、理论练习

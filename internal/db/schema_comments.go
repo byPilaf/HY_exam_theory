@@ -37,6 +37,27 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 			},
 		},
 		{
+			Table:   "exam_theory_user_register",
+			Comment: "自助注册申请表（审核通过后写入 exam_theory_user）",
+			Columns: map[string]string{
+				"register_id":     "注册申请主键 UUID",
+				"account":         "申请登录账号",
+				"identity_no":     "申请证件号/工号（统一大写）",
+				"password_hash":   "bcrypt 密码哈希",
+				"name":            "申请人姓名",
+				"dept_name":       "所属部门/单位名称",
+				"role":            "申请角色：examinee 考生 / manager 考务教员",
+				"audit_status":    "审核状态：0 待审核 / 1 已通过 / 2 已驳回",
+				"audit_remark":    "审核备注/驳回原因",
+				"audit_user_id":   "审核人 ID",
+				"audit_user_name": "审核人姓名快照",
+				"audit_at":        "审核时间",
+				"created_user_id": "审核通过后生成的正式人员 ID",
+				"create_at":       "提交申请时间",
+				"update_at":       "更新时间",
+			},
+		},
+		{
 			Table:   "exam_theory_file",
 			Comment: "上传文件元数据表（题图等附件）",
 			Columns: map[string]string{

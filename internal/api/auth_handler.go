@@ -13,16 +13,27 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// AuthHandler 认证相关 HTTP 处理器（独立模式登录、当前身份查询与个人密码修改）。
+// AuthHandler 认证相关 HTTP 处理器（独立模式登录、自助注册、当前身份查询与个人密码修改）。
 type AuthHandler struct {
-	users       *repo.UserRepo       // 人员数据访问层
-	jwt         *auth.LocalJWTAuth   // 本地 JWT 签发器
-	userService *service.UserService // 人员业务服务
+	users           *repo.UserRepo               // 人员数据访问层
+	jwt             *auth.LocalJWTAuth           // 本地 JWT 签发器
+	userService     *service.UserService         // 人员业务服务
+	registerService *service.UserRegisterService // 自助注册与审批业务服务
 }
 
 // NewAuthHandler 创建认证处理器实例。
-func NewAuthHandler(users *repo.UserRepo, jwtAuth *auth.LocalJWTAuth, userService *service.UserService) *AuthHandler {
-	return &AuthHandler{users: users, jwt: jwtAuth, userService: userService}
+func NewAuthHandler(
+	users *repo.UserRepo,
+	jwtAuth *auth.LocalJWTAuth,
+	userService *service.UserService,
+	registerService *service.UserRegisterService,
+) *AuthHandler {
+	return &AuthHandler{
+		users:           users,
+		jwt:             jwtAuth,
+		userService:     userService,
+		registerService: registerService,
+	}
 }
 
 // loginRequest 登录请求入参。
@@ -52,6 +63,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	user, err := h.users.FindForLogin(c.Request.Context(), req.Account)
 	if err != nil {
 		if repo.IsNotFound(err) {
+			if h.registerService != nil {
+				if hint, ok := h.registerService.CheckLoginHint(c.Request.Context(), req.Account, req.Password); ok {
+					Fail(c, hint, nil)
+					return
+				}
+			}
 			Fail(c, "账号或密码错误", nil)
 			return
 		}
@@ -85,6 +102,24 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		ExpiresAt: expiresAt.Format("2006-01-02 15:04:05"),
 		User:      principal,
 	})
+}
+
+// Register 公开自助注册接口：仅提交待审核申请，不直接签发登录凭证。
+func (h *AuthHandler) Register(c *gin.Context) {
+	if h.registerService == nil {
+		Fail(c, "当前模式未开启自助注册", nil)
+		return
+	}
+	var req service.RegisterInput
+	if !DecodeJSON(c, &req) {
+		return
+	}
+	res, err := h.registerService.Register(c.Request.Context(), req)
+	if err != nil {
+		HandleServiceError(c, err)
+		return
+	}
+	OK(c, res)
 }
 
 // Me 返回当前已认证用户的标准身份信息。

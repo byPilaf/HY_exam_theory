@@ -52,6 +52,7 @@ func main() {
 	// 依赖装配
 	txManager := db.NewTxManager(gormDB)
 	userRepo := repo.NewUserRepo(gormDB)
+	userRegisterRepo := repo.NewUserRegisterRepo(gormDB)
 	fileRepo := repo.NewFileRepo(gormDB)
 	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
 
@@ -61,6 +62,7 @@ func main() {
 	_ = resultSink // 后续接入答卷交卷/作废 Service 时直接注入
 
 	userService := service.NewUserService(txManager, userRepo)
+	userRegisterService := service.NewUserRegisterService(txManager, userRepo, userRegisterRepo)
 	fileService := service.NewFileService(fileRepo, fileStore)
 
 	if cfg.Mode == config.ModeStandalone {
@@ -79,12 +81,13 @@ func main() {
 	}
 
 	engine := api.NewEngine(api.RouterDeps{
-		Config:        cfg,
-		Authenticator: authenticator,
-		LocalJWT:      localJWT,
-		Users:         userRepo,
-		UserService:   userService,
-		FileService:   fileService,
+		Config:              cfg,
+		Authenticator:       authenticator,
+		LocalJWT:            localJWT,
+		Users:               userRepo,
+		UserService:         userService,
+		UserRegisterService: userRegisterService,
+		FileService:         fileService,
 	})
 
 	srv := &http.Server{

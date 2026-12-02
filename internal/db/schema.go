@@ -25,6 +25,23 @@ func InitSchema(gormDB *gorm.DB) error {
 			update_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			delete_at timestamptz
 		)`,
+		`CREATE TABLE IF NOT EXISTS exam_theory_user_register (
+			register_id varchar(36) PRIMARY KEY,
+			account varchar(64) NOT NULL DEFAULT '',
+			identity_no varchar(64) NOT NULL DEFAULT '',
+			password_hash varchar(128) NOT NULL,
+			name varchar(64) NOT NULL,
+			dept_name varchar(200) NOT NULL DEFAULT '',
+			role varchar(20) NOT NULL DEFAULT 'examinee',
+			audit_status smallint NOT NULL DEFAULT 0,
+			audit_remark varchar(500) NOT NULL DEFAULT '',
+			audit_user_id varchar(36) NOT NULL DEFAULT '',
+			audit_user_name varchar(64) NOT NULL DEFAULT '',
+			audit_at timestamptz,
+			created_user_id varchar(36) NOT NULL DEFAULT '',
+			create_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			update_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
 		`CREATE TABLE IF NOT EXISTS exam_theory_file (
 			file_id varchar(36) PRIMARY KEY,
 			file_name varchar(255) NOT NULL,
@@ -221,6 +238,9 @@ func InitSchema(gormDB *gorm.DB) error {
 		)`,
 		// 索引
 		`CREATE INDEX IF NOT EXISTS idx_et_user_account ON exam_theory_user(account)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_user_reg_status ON exam_theory_user_register(audit_status, create_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_user_reg_account ON exam_theory_user_register(account)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_user_reg_identity ON exam_theory_user_register(identity_no)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_user_identity ON exam_theory_user(identity_no)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_user_source_ext ON exam_theory_user(source, external_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_file_hash ON exam_theory_file(file_hash)`,

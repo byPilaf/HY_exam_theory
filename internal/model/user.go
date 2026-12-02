@@ -8,6 +8,10 @@ const (
 
 	UserStatusDisabled int16 = 0 // 停用
 	UserStatusActive   int16 = 1 // 正常
+
+	RegisterStatusPending  int16 = 0 // 注册申请待审核
+	RegisterStatusApproved int16 = 1 // 注册申请已通过
+	RegisterStatusRejected int16 = 2 // 注册申请已驳回
 )
 
 // User 人员主表（独立模式）兼组件镜像表（组件模式）。
@@ -29,6 +33,27 @@ type User struct {
 }
 
 func (User) TableName() string { return "exam_theory_user" }
+
+// UserRegister 自助注册申请表（审核通过后写入 exam_theory_user）。
+type UserRegister struct {
+	RegisterID    string     `gorm:"column:register_id;primaryKey" json:"register_id"` // 注册申请主键 UUID
+	Account       string     `gorm:"column:account" json:"account"`                    // 申请登录账号
+	IdentityNo    string     `gorm:"column:identity_no" json:"identity_no"`            // 申请证件号/工号（统一大写）
+	PasswordHash  string     `gorm:"column:password_hash" json:"-"`                    // bcrypt 密码哈希
+	Name          string     `gorm:"column:name" json:"name"`                          // 申请人姓名
+	DeptName      string     `gorm:"column:dept_name" json:"dept_name"`                // 所属部门/单位名称
+	Role          string     `gorm:"column:role" json:"role"`                          // 申请角色：examinee / manager
+	AuditStatus   int16      `gorm:"column:audit_status" json:"audit_status"`          // 审核状态：0 待审核 / 1 已通过 / 2 已驳回
+	AuditRemark   string     `gorm:"column:audit_remark" json:"audit_remark"`          // 审核备注/驳回原因
+	AuditUserID   string     `gorm:"column:audit_user_id" json:"audit_user_id"`        // 审核人 ID
+	AuditUserName string     `gorm:"column:audit_user_name" json:"audit_user_name"`    // 审核人姓名快照
+	AuditAt       *time.Time `gorm:"column:audit_at" json:"audit_at,omitempty"`        // 审核时间
+	CreatedUserID string     `gorm:"column:created_user_id" json:"created_user_id"`    // 审核通过后生成的正式人员 ID
+	CreateAt      time.Time  `gorm:"column:create_at" json:"create_at"`                // 提交申请时间
+	UpdateAt      time.Time  `gorm:"column:update_at" json:"update_at"`                // 更新时间
+}
+
+func (UserRegister) TableName() string { return "exam_theory_user_register" }
 
 // File 题图等上传文件元数据表。
 type File struct {
