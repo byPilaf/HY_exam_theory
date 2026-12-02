@@ -7,20 +7,22 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
+	"exam-theory/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 )
 
-// AuthHandler 认证相关 HTTP 处理器（独立模式登录与当前身份查询）。
+// AuthHandler 认证相关 HTTP 处理器（独立模式登录、当前身份查询与个人密码修改）。
 type AuthHandler struct {
-	users *repo.UserRepo     // 人员数据访问层
-	jwt   *auth.LocalJWTAuth // 本地 JWT 签发器
+	users       *repo.UserRepo       // 人员数据访问层
+	jwt         *auth.LocalJWTAuth   // 本地 JWT 签发器
+	userService *service.UserService // 人员业务服务
 }
 
 // NewAuthHandler 创建认证处理器实例。
-func NewAuthHandler(users *repo.UserRepo, jwtAuth *auth.LocalJWTAuth) *AuthHandler {
-	return &AuthHandler{users: users, jwt: jwtAuth}
+func NewAuthHandler(users *repo.UserRepo, jwtAuth *auth.LocalJWTAuth, userService *service.UserService) *AuthHandler {
+	return &AuthHandler{users: users, jwt: jwtAuth, userService: userService}
 }
 
 // loginRequest 登录请求入参。
@@ -93,4 +95,28 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		return
 	}
 	OK(c, principal)
+}
+
+// changePasswordRequest 修改个人密码请求入参。
+type changePasswordRequest struct {
+	OldPassword string `json:"old_password"` // 原密码
+	NewPassword string `json:"new_password"` // 新密码（至少 6 位）
+}
+
+// ChangePassword 校验原密码并更新当前登录用户密码。
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	principal, ok := auth.GetPrincipal(c)
+	if !ok {
+		Unauthorized(c, "未登录")
+		return
+	}
+	var req changePasswordRequest
+	if !DecodeJSON(c, &req) {
+		return
+	}
+	if err := h.userService.ChangePassword(c.Request.Context(), principal.UserID, req.OldPassword, req.NewPassword); err != nil {
+		HandleServiceError(c, err)
+		return
+	}
+	OK(c, gin.H{"updated": true})
 }

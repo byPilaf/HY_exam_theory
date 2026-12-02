@@ -17,6 +17,7 @@ import (
 	"exam-theory/internal/logger"
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
+	"exam-theory/internal/service"
 	"exam-theory/internal/sink"
 	"exam-theory/internal/storage"
 
@@ -51,12 +52,16 @@ func main() {
 	// 依赖装配
 	txManager := db.NewTxManager(gormDB)
 	userRepo := repo.NewUserRepo(gormDB)
+	fileRepo := repo.NewFileRepo(gormDB)
 	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
 
 	var authenticator port.Authenticator = localJWT
 	var resultSink port.ResultSink = sink.NewNoopResultSink()
 	var fileStore port.FileStore = storage.NewLocalFileStore(cfg.File.StorageDir, cfg.File.PublicPrefix)
-	_, _, _ = txManager, resultSink, fileStore // 后续接入业务 Service 时直接注入
+	_ = resultSink // 后续接入答卷交卷/作废 Service 时直接注入
+
+	userService := service.NewUserService(txManager, userRepo)
+	fileService := service.NewFileService(fileRepo, fileStore)
 
 	if cfg.Mode == config.ModeStandalone {
 		created, err := userRepo.EnsureInitAdmin(
@@ -78,6 +83,8 @@ func main() {
 		Authenticator: authenticator,
 		LocalJWT:      localJWT,
 		Users:         userRepo,
+		UserService:   userService,
+		FileService:   fileService,
 	})
 
 	srv := &http.Server{

@@ -7,6 +7,7 @@ import (
 	"exam-theory/internal/config"
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
+	"exam-theory/internal/service"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -14,10 +15,12 @@ import (
 
 // RouterDeps 汇总路由层所需依赖，方便未来以 Go 包方式嵌入宿主项目时直接复用。
 type RouterDeps struct {
-	Config        *config.Config     // 全局配置
-	Authenticator port.Authenticator // 认证器端口（独立模式/组件模式可替换）
-	LocalJWT      *auth.LocalJWTAuth // 独立模式本地 JWT 签发器
-	Users         *repo.UserRepo     // 人员数据访问层
+	Config        *config.Config       // 全局配置
+	Authenticator port.Authenticator   // 认证器端口（独立模式/组件模式可替换）
+	LocalJWT      *auth.LocalJWTAuth   // 独立模式本地 JWT 签发器
+	Users         *repo.UserRepo       // 人员数据访问层
+	UserService   *service.UserService // 人员业务服务
+	FileService   *service.FileService // 文件上传业务服务
 }
 
 // NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
@@ -48,7 +51,9 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 
 // RegisterRoutes 挂载全部业务路由到指定 RouterGroup。
 func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
-	authHandler := NewAuthHandler(deps.Users, deps.LocalJWT)
+	authHandler := NewAuthHandler(deps.Users, deps.LocalJWT, deps.UserService)
+	userHandler := NewUserHandler(deps.UserService)
+	fileHandler := NewFileHandler(deps.FileService)
 
 	// 公开认证接口（独立模式登录）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
@@ -57,9 +62,26 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 
 	authed := root.Group("", AuthMiddleware(deps.Authenticator))
 	authed.GET("/auth/me", authHandler.Me)
+	if deps.Config.Mode == config.ModeStandalone && deps.UserService != nil {
+		authed.POST("/auth/password", authHandler.ChangePassword)
+	}
+	if deps.FileService != nil {
+		authed.POST("/upload_file", fileHandler.Upload)
+	}
 
-	// 管理端路由分组（管理员 / 考务教员）：后续在此挂载题库、试卷、考核场次与二维码、答卷记录、人员管理
-	_ = authed.Group("/admin", RequireRoles(port.RoleAdmin, port.RoleManager))
+	// 管理端路由分组（管理员 / 考务教员）
+	admin := authed.Group("/admin", RequireRoles(port.RoleAdmin, port.RoleManager))
+	if deps.UserService != nil {
+		adminUser := admin.Group("/user")
+		adminUser.POST("/add", userHandler.Add)
+		adminUser.POST("/edit", userHandler.Edit)
+		adminUser.POST("/del", userHandler.Del)
+		adminUser.POST("/list", userHandler.List)
+		adminUser.POST("/info", userHandler.Info)
+		adminUser.POST("/status", userHandler.Status)
+		adminUser.POST("/reset_password", userHandler.ResetPassword)
+		adminUser.POST("/import", userHandler.Import)
+	}
 
 	// 学员端路由分组（任意已登录用户）：后续在此挂载扫码直考 resolve、开考/答题/交卷、理论练习
 	_ = authed.Group("/student")

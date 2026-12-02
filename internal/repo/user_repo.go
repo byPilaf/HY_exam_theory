@@ -48,6 +48,149 @@ func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (
 	return &user, nil
 }
 
+// UserListFilter 人员列表筛选与分页条件。
+type UserListFilter struct {
+	PageQuery
+	Keyword  string // 关键字（匹配姓名、账号、证件号、部门）
+	DeptName string // 部门名称精确或模糊筛选
+	Role     string // 角色筛选：admin / manager / examinee
+	Status   *int16 // 状态筛选：1 正常 / 0 停用（nil 表示不限）
+}
+
+// List 按条件分页查询未软删人员列表。
+func (r *UserRepo) List(ctx context.Context, filter UserListFilter) (*PageResult[model.User], error) {
+	page, size, offset := filter.PageQuery.Normalize()
+	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL")
+
+	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
+		like := "%" + strings.ToLower(kw) + "%"
+		q = q.Where(
+			"LOWER(name) LIKE ? OR LOWER(account) LIKE ? OR LOWER(identity_no) LIKE ? OR LOWER(dept_name) LIKE ?",
+			like, like, like, like,
+		)
+	}
+	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
+		like := "%" + strings.ToLower(dept) + "%"
+		q = q.Where("LOWER(dept_name) LIKE ?", like)
+	}
+	if role := strings.TrimSpace(filter.Role); role != "" {
+		q = q.Where("role = ?", role)
+	}
+	if filter.Status != nil {
+		q = q.Where("status = ?", *filter.Status)
+	}
+
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, err
+	}
+
+	list := make([]model.User, 0)
+	if total > 0 {
+		if err := q.Order("create_at DESC, user_id ASC").Offset(offset).Limit(size).Find(&list).Error; err != nil {
+			return nil, err
+		}
+	}
+	return &PageResult[model.User]{
+		List:     list,
+		Total:    total,
+		Page:     page,
+		PageSize: size,
+	}, nil
+}
+
+// ExistsByAccount 检查未软删人员中是否已存在指定账号（可排除指定 userID）。
+func (r *UserRepo) ExistsByAccount(ctx context.Context, account, excludeUserID string) (bool, error) {
+	account = strings.TrimSpace(account)
+	if account == "" {
+		return false, nil
+	}
+	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL AND account = ?", account)
+	if excludeUserID != "" {
+		q = q.Where("user_id <> ?", excludeUserID)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// ExistsByIdentityNo 检查未软删人员中是否已存在指定证件号（不区分大小写，可排除指定 userID）。
+func (r *UserRepo) ExistsByIdentityNo(ctx context.Context, identityNo, excludeUserID string) (bool, error) {
+	upper := strings.ToUpper(strings.TrimSpace(identityNo))
+	if upper == "" {
+		return false, nil
+	}
+	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL AND UPPER(identity_no) = ?", upper)
+	if excludeUserID != "" {
+		q = q.Where("user_id <> ?", excludeUserID)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// FindExistingAccounts 批量查询未软删人员中已存在的登录账号集合。
+func (r *UserRepo) FindExistingAccounts(ctx context.Context, accounts []string) (map[string]struct{}, error) {
+	result := make(map[string]struct{})
+	if len(accounts) == 0 {
+		return result, nil
+	}
+	var existed []string
+	if err := r.DB(ctx).Model(&model.User{}).
+		Where("delete_at IS NULL AND account IN ?", accounts).
+		Pluck("account", &existed).Error; err != nil {
+		return nil, err
+	}
+	for _, acc := range existed {
+		result[acc] = struct{}{}
+	}
+	return result, nil
+}
+
+// FindExistingIdentityNos 批量查询未软删人员中已存在的证件号集合（返回大写键）。
+func (r *UserRepo) FindExistingIdentityNos(ctx context.Context, identityNos []string) (map[string]struct{}, error) {
+	result := make(map[string]struct{})
+	if len(identityNos) == 0 {
+		return result, nil
+	}
+	upperList := make([]string, 0, len(identityNos))
+	for _, idNo := range identityNos {
+		if u := strings.ToUpper(strings.TrimSpace(idNo)); u != "" {
+			upperList = append(upperList, u)
+		}
+	}
+	if len(upperList) == 0 {
+		return result, nil
+	}
+	var existed []string
+	if err := r.DB(ctx).Model(&model.User{}).
+		Where("delete_at IS NULL AND UPPER(identity_no) IN ?", upperList).
+		Pluck("identity_no", &existed).Error; err != nil {
+		return nil, err
+	}
+	for _, idNo := range existed {
+		result[strings.ToUpper(strings.TrimSpace(idNo))] = struct{}{}
+	}
+	return result, nil
+}
+
+// CountAdmins 统计未软删的管理员数量；activeOnly 为 true 时仅统计启用中的管理员。
+func (r *UserRepo) CountAdmins(ctx context.Context, activeOnly bool) (int64, error) {
+	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL AND role = ?", port.RoleAdmin)
+	if activeOnly {
+		q = q.Where("status = ?", model.UserStatusActive)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 // Create 新增人员记录，自动补全 UUID 与时间戳。
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	now := time.Now()
@@ -61,13 +204,34 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	return r.DB(ctx).Create(user).Error
 }
 
+// CreateInBatches 批量新增人员记录，自动补全 UUID 与时间戳。
+func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batchSize int) error {
+	if len(users) == 0 {
+		return nil
+	}
+	if batchSize <= 0 {
+		batchSize = 100
+	}
+	now := time.Now()
+	for i := range users {
+		if users[i].UserID == "" {
+			users[i].UserID = uuid.NewString()
+		}
+		if users[i].CreateAt.IsZero() {
+			users[i].CreateAt = now
+		}
+		users[i].UpdateAt = now
+	}
+	return r.DB(ctx).CreateInBatches(users, batchSize).Error
+}
+
 // UpdateProfile 使用显式 Select 白名单更新人员资料，确保空字符串或 0 值不会被 GORM 忽略。
 func (r *UserRepo) UpdateProfile(ctx context.Context, user *model.User) error {
 	user.UpdateAt = time.Now()
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", user.UserID).
-		Select("name", "dept_name", "identity_no", "role", "status", "update_at").
+		Select("account", "name", "dept_name", "identity_no", "role", "status", "update_at").
 		Updates(user).Error
 }
 
@@ -79,6 +243,29 @@ func (r *UserRepo) UpdateStatus(ctx context.Context, userID string, status int16
 		Updates(map[string]any{
 			"status":    status,
 			"update_at": time.Now(),
+		}).Error
+}
+
+// UpdatePassword 更新指定人员的密码哈希。
+func (r *UserRepo) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
+	return r.DB(ctx).
+		Model(&model.User{}).
+		Where("user_id = ? AND delete_at IS NULL", userID).
+		Updates(map[string]any{
+			"password_hash": passwordHash,
+			"update_at":     time.Now(),
+		}).Error
+}
+
+// SoftDelete 软删除指定人员记录。
+func (r *UserRepo) SoftDelete(ctx context.Context, userID string) error {
+	now := time.Now()
+	return r.DB(ctx).
+		Model(&model.User{}).
+		Where("user_id = ? AND delete_at IS NULL", userID).
+		Updates(map[string]any{
+			"delete_at": now,
+			"update_at": now,
 		}).Error
 }
 

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 
+	"exam-theory/internal/service"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,6 +36,11 @@ func OK(c *gin.Context, data any) {
 
 // Fail 返回标准业务失败响应。
 func Fail(c *gin.Context, msg string, err error) {
+	FailWithData(c, msg, err, nil)
+}
+
+// FailWithData 返回携带附加明细数据的业务失败响应（如批量导入逐行报错）。
+func FailWithData(c *gin.Context, msg string, err error, data any) {
 	errText := ""
 	if err != nil {
 		errText = err.Error()
@@ -42,8 +49,17 @@ func Fail(c *gin.Context, msg string, err error) {
 		Code:    CodeFail,
 		Message: msg,
 		Error:   errText,
-		Data:    nil,
+		Data:    data,
 	})
+}
+
+// HandleServiceError 统一将 Service 层返回的业务错误或系统错误写入响应信封。
+func HandleServiceError(c *gin.Context, err error) {
+	if bizErr, ok := service.AsBizError(err); ok {
+		FailWithData(c, bizErr.Message, bizErr.Err, bizErr.Data)
+		return
+	}
+	Fail(c, "操作失败", err)
 }
 
 // Unauthorized 返回登录态失效响应。

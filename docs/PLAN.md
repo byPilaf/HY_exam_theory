@@ -16,12 +16,12 @@
 
 ---
 
-## Phase 1：人员管理与文件上传（独立模式底座）
+## Phase 1：人员管理与文件上传（独立模式底座，已完成 ✅）
 
 **目标**：打通独立系统的基础账号运维与题图上传能力。
 
-- [ ] **个人密码修改**：`POST /api/auth/password`（校验原密码，更新 bcrypt 哈希）
-- [ ] **人员管理（仅 `admin` / `manager`）**：
+- [x] **个人密码修改**：`POST /api/auth/password`（校验原密码，更新 bcrypt 哈希）
+- [x] **人员管理（仅 `admin` / `manager`）**：
   - `POST /api/admin/user/add`（新增人员：账号/证件号唯一校验、角色校验、密码加密）
   - `POST /api/admin/user/edit`（显式 `Select` 白名单更新姓名、部门、证件号、角色、状态）
   - `POST /api/admin/user/del`（软删除，禁止删除当前登录人或最后一个管理员）
@@ -30,9 +30,9 @@
   - `POST /api/admin/user/status`（启用/停用切换）
   - `POST /api/admin/user/reset_password`（管理员重置密码）
   - `POST /api/admin/user/import`（Excel 批量导入人员，全量校验通过再事务写入）
-- [ ] **文件上传**：
+- [x] **文件上传**：
   - `POST /api/upload_file`（支持 `file_tip` 子目录，SHA256 去重写入 `exam_theory_file`，返回 `file_id` 与 `file_path`）
-- [ ] **验收标准**：能用管理员登录、新增/导入考生账号、停用/启用账号、上传试题图片并通过静态路径访问。
+- [x] **验收标准**：能用管理员登录、新增/导入考生账号、停用/启用账号、上传试题图片并通过静态路径访问。
 
 ---
 
