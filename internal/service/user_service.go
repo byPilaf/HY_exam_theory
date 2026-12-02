@@ -160,6 +160,10 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 	if account == "" && identityNo == "" {
 		return nil, NewBizError("登录账号与证件号至少填写一项")
 	}
+	// 默认支持以身份证号/证件号作为登录账号。
+	if account == "" && identityNo != "" {
+		account = identityNo
+	}
 	if !isValidRole(role) {
 		return nil, NewBizError("角色不合法，仅支持 admin / manager / examinee")
 	}
@@ -169,12 +173,19 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 	if role == port.RoleAdmin && !operator.HasAnyRole(port.RoleAdmin) {
 		return nil, NewBizError("仅系统管理员可创建管理员账号")
 	}
-	if len(input.Password) < minPasswordLength {
+	password := input.Password
+	if password == "" {
+		if defPwd, ok := defaultPasswordFromIdentity(identityNo); ok {
+			password = defPwd
+		} else {
+			return nil, NewBizError(fmt.Sprintf("请填写至少 %d 位初始密码，或提供至少 6 位身份证号/证件号以默认使用后 6 位", minPasswordLength))
+		}
+	} else if len(password) < minPasswordLength {
 		return nil, NewBizError(fmt.Sprintf("初始密码长度不能少于 %d 位", minPasswordLength))
 	}
 
 	// bcrypt 哈希计算放在事务之外，避免拉长事务持锁时间。
-	hash, err := bcrypt.GenerateFromPassword([]byte(input.Password), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, WrapBizError("加密密码失败", err)
 	}
@@ -460,13 +471,13 @@ func (s *UserService) UpdateStatus(ctx context.Context, operator port.Principal,
 	})
 }
 
-// ResetPassword 管理员重置指定人员的登录密码。
+// ResetPassword 管理员重置指定人员的登录密码；未传 newPassword 时默认重置为身份证/证件号后 6 位。
 func (s *UserService) ResetPassword(ctx context.Context, operator port.Principal, targetUserID, newPassword string) error {
 	targetUserID = strings.TrimSpace(targetUserID)
 	if targetUserID == "" {
 		return NewBizError("人员 ID 不能为空")
 	}
-	if len(newPassword) < minPasswordLength {
+	if newPassword != "" && len(newPassword) < minPasswordLength {
 		return NewBizError(fmt.Sprintf("新密码长度不能少于 %d 位", minPasswordLength))
 	}
 
@@ -481,7 +492,16 @@ func (s *UserService) ResetPassword(ctx context.Context, operator port.Principal
 		return NewBizError("无权重置系统管理员密码")
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	password := newPassword
+	if password == "" {
+		defPwd, ok := defaultPasswordFromIdentity(target.IdentityNo)
+		if !ok {
+			return NewBizError(fmt.Sprintf("该人员未配置有效证件号，请填写至少 %d 位新密码", minPasswordLength))
+		}
+		password = defPwd
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return WrapBizError("加密新密码失败", err)
 	}
@@ -509,10 +529,7 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 		return nil, NewBizError("上传的 Excel 文件为空")
 	}
 	fallbackPwd := strings.TrimSpace(defaultPassword)
-	if fallbackPwd == "" {
-		fallbackPwd = defaultImportPassword
-	}
-	if len(fallbackPwd) < minPasswordLength {
+	if fallbackPwd != "" && len(fallbackPwd) < minPasswordLength {
 		return nil, NewBizError(fmt.Sprintf("默认密码长度不能少于 %d 位", minPasswordLength))
 	}
 
@@ -693,6 +710,9 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 		if account == "" && identityNo == "" {
 			reasons = append(reasons, "账号与证件号至少填写一项")
 		}
+		if account == "" && identityNo != "" {
+			account = identityNo
+		}
 
 		role, ok := parseImportRole(roleRaw)
 		if !ok {
@@ -706,9 +726,16 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 			reasons = append(reasons, fmt.Sprintf("状态 %q 不合法", statusRaw))
 		}
 
+		// 密码优先级：行内密码 > 显式指定的默认密码 > 身份证/证件号后 6 位 > 兜底默认密码 123456。
 		pwd := pwdRaw
 		if pwd == "" {
-			pwd = fallbackPwd
+			if fallbackPwd != "" {
+				pwd = fallbackPwd
+			} else if defPwd, ok := defaultPasswordFromIdentity(identityNo); ok {
+				pwd = defPwd
+			} else {
+				pwd = defaultImportPassword
+			}
 		}
 		if len(pwd) < minPasswordLength {
 			reasons = append(reasons, fmt.Sprintf("密码长度不能少于 %d 位", minPasswordLength))
@@ -827,4 +854,13 @@ func isValidRole(role string) bool {
 
 func isValidStatus(status int16) bool {
 	return status == model.UserStatusDisabled || status == model.UserStatusActive
+}
+
+// defaultPasswordFromIdentity 从身份证号/证件号提取后 6 位作为默认密码（统一大写）。
+func defaultPasswordFromIdentity(identityNo string) (string, bool) {
+	upper := strings.ToUpper(strings.TrimSpace(identityNo))
+	if len(upper) < minPasswordLength {
+		return "", false
+	}
+	return upper[len(upper)-minPasswordLength:], true
 }

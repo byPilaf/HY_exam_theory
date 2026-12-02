@@ -153,6 +153,9 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 	if account == "" && identityNo == "" {
 		return nil, NewBizError("登录账号与证件号至少填写一项")
 	}
+	if account == "" && identityNo != "" {
+		account = identityNo
+	}
 	if role != port.RoleExaminee && role != port.RoleManager {
 		return nil, NewBizError("自助注册仅支持申请考生（examinee）或考务教员（manager）角色")
 	}

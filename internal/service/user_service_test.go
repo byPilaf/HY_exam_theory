@@ -36,13 +36,13 @@ func buildTestExcel(t *testing.T, rows [][]string) []byte {
 func TestParseUserImportExcel_Success(t *testing.T) {
 	data := buildTestExcel(t, [][]string{
 		{"姓名*", "登录账号", "身份证号", "所属部门", "角色", "初始密码", "状态"},
-		{"张三", "zhangsan", "11010119900101123x", "一中队", "考生", "", ""},
+		{"张三", "", "11010119900101123x", "一中队", "考生", "", ""},
 		{"", "", "", "", "", "", ""}, // 空行应自动跳过
 		{"李四", "lisi", "110101199001011240", "教研室", "考务教员", "abc12345", "停用"},
-		{"王五", "wangwu", "", "司令部", "管理员", "admin123", "正常"},
+		{"王五", "wangwu", "", "司令部", "管理员", "", "正常"},
 	})
 
-	parsed, errs, err := parseUserImportExcel(data, "123456", true)
+	parsed, errs, err := parseUserImportExcel(data, "", true)
 	if err != nil {
 		t.Fatalf("预期解析成功，实际报错: %v", err)
 	}
@@ -53,14 +53,23 @@ func TestParseUserImportExcel_Success(t *testing.T) {
 		t.Fatalf("预期 3 条记录，实际 %d", len(parsed))
 	}
 
-	if parsed[0].identityNo != "11010119900101123X" || parsed[0].role != port.RoleExaminee || parsed[0].password != "123456" || parsed[0].status != model.UserStatusActive {
-		t.Errorf("第 1 条解析结果异常: %+v", parsed[0])
+	if parsed[0].account != "11010119900101123X" || parsed[0].identityNo != "11010119900101123X" || parsed[0].role != port.RoleExaminee || parsed[0].password != "01123X" || parsed[0].status != model.UserStatusActive {
+		t.Errorf("第 1 条解析结果异常（期望默认账号为身份证号、密码为后 6 位 01123X）: %+v", parsed[0])
 	}
 	if parsed[1].role != port.RoleManager || parsed[1].status != model.UserStatusDisabled || parsed[1].password != "abc12345" {
 		t.Errorf("第 2 条解析结果异常: %+v", parsed[1])
 	}
-	if parsed[2].role != port.RoleAdmin {
-		t.Errorf("第 3 条解析结果异常: %+v", parsed[2])
+	if parsed[2].role != port.RoleAdmin || parsed[2].password != "123456" {
+		t.Errorf("第 3 条解析结果异常（无身份证号且未填密码期望兜底 123456）: %+v", parsed[2])
+	}
+}
+
+func TestDefaultPasswordFromIdentity(t *testing.T) {
+	if got, ok := defaultPasswordFromIdentity("11010119900101123x"); !ok || got != "01123X" {
+		t.Errorf("期望 01123X, 实际 got=%q ok=%v", got, ok)
+	}
+	if _, ok := defaultPasswordFromIdentity("12345"); ok {
+		t.Errorf("不足 6 位不应提取默认密码")
 	}
 }
 
