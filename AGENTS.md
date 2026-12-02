@@ -45,7 +45,7 @@
 - **禁止全局 `DB` 单例**：`*gorm.DB` 通过结构体依赖注入传递到 Repository / Service，便于单元测试和未来组件模式嵌入。
 
 ### 3.2 跨库铁律（同时兼容 PG 14 / OpenGauss 6.0.6 / MySQL）
-1. **禁用 GORM `AutoMigrate` 执行生产 DDL**：OpenGauss 6.0.6 对 `AutoMigrate` 生成的部分探测 SQL 与 `ALTER COLUMN` 语法不兼容。建表与升级使用受控的初始化/版本化 DDL 脚本，列补齐通过查询 `information_schema.columns` 判断后执行，**禁止使用 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`**（OpenGauss 6 不支持）。
+1. **禁用 GORM `AutoMigrate` 执行生产 DDL**：OpenGauss 6.0.6 对 `AutoMigrate` 生成的部分探测 SQL 与 `ALTER COLUMN` 语法不兼容。建表与升级使用受控的初始化/版本化 DDL 脚本，列补齐通过查询 `information_schema.columns` 判断后执行，**禁止使用 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`**（OpenGauss 6 不支持）。后续为已有表新增字段时，须同步维护：`internal/model/*.go`、`internal/db/schema.go`（`CREATE TABLE` 与 `columnMigrations` 列表，通过 `AddColumnIfMissing` 幂等补列）以及 `internal/db/schema_comments.go`。
 2. **UUID 列类型**：统一存为 `varchar(36)` 或 `char(36)`（三库完全一致，Go 侧用 `string` 或 `uuid.UUID` 封装均可；避免 MySQL 无原生 `uuid` 类型导致的差异）。
 3. **JSON 列类型**：统一存为 `text`，在 Go 侧做 `json.Marshal/Unmarshal`，**不在 SQL 中使用 JSON 运算符**。
 4. **时间与倒计时计算**：

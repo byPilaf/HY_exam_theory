@@ -248,16 +248,35 @@ func InitSchema(gormDB *gorm.DB) error {
 			return fmt.Errorf("初始化数据表失败: %w", err)
 		}
 	}
+
+	// 历史表增量补列入口：后续为已有表新增字段时，除同步更新上方 CREATE TABLE、Model 与 schema_comments.go 外，
+	// 只需在此处追加一条 ColumnMigration，启动时会自动按库内实际列状态幂等补齐。
+	columnMigrations := []ColumnMigration{
+		// 示例：{Table: "exam_theory_user", Column: "phone", Definition: "varchar(32) NOT NULL DEFAULT ''"},
+	}
+	for _, m := range columnMigrations {
+		if err := AddColumnIfMissing(gormDB, m.Table, m.Column, m.Definition); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
-// AddColumnIfMissing 兼容 OpenGauss 6.0.6 的安全补列辅助函数（禁止使用 ADD COLUMN IF NOT EXISTS）。
+// ColumnMigration 描述一次针对已有表的增量补列项。
+type ColumnMigration struct {
+	Table      string // 目标表名（小写）
+	Column     string // 新增列名（小写）
+	Definition string // 列类型与约束定义（如 "varchar(32) NOT NULL DEFAULT ''"）
+}
+
+// AddColumnIfMissing 兼容 PG 14 / OpenGauss 6.0.6 / MySQL 8 的安全补列辅助函数（禁止使用 ADD COLUMN IF NOT EXISTS）。
 func AddColumnIfMissing(gormDB *gorm.DB, tableName, columnName, columnDef string) error {
 	var count int64
-	if err := gormDB.Raw(
-		`SELECT count(*) FROM information_schema.columns WHERE table_name = ? AND column_name = ?`,
-		tableName, columnName,
-	).Scan(&count).Error; err != nil {
+	query := `SELECT count(*) FROM information_schema.columns WHERE table_schema = CURRENT_SCHEMA() AND table_name = ? AND column_name = ?`
+	if gormDB.Dialector.Name() == "mysql" {
+		query = `SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
+	}
+	if err := gormDB.Raw(query, tableName, columnName).Scan(&count).Error; err != nil {
 		return fmt.Errorf("检查列 %s.%s 是否存在失败: %w", tableName, columnName, err)
 	}
 	if count > 0 {
