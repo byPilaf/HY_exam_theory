@@ -55,11 +55,11 @@ func (r *UserRegisterRepo) FindMatchingByAccountOrIdentity(ctx context.Context, 
 	q := r.DB(ctx).Model(&model.UserRegister{})
 	switch {
 	case account != "" && upperID != "":
-		q = q.Where("account = ? OR UPPER(identity_no) = ?", account, upperID)
+		q = q.Where("account = ? OR identity_no = ?", account, upperID)
 	case account != "":
 		q = q.Where("account = ?", account)
 	default:
-		q = q.Where("UPPER(identity_no) = ?", upperID)
+		q = q.Where("identity_no = ?", upperID)
 	}
 
 	var list []model.UserRegister
@@ -78,7 +78,7 @@ func (r *UserRegisterRepo) FindForLoginHint(ctx context.Context, accountOrIdenti
 	upper := strings.ToUpper(key)
 	var reg model.UserRegister
 	err := r.DB(ctx).
-		Where("account = ? OR UPPER(identity_no) = ?", key, upper).
+		Where("account = ? OR identity_no = ?", key, upper).
 		Order("update_at DESC").
 		First(&reg).Error
 	if err != nil {
@@ -87,12 +87,13 @@ func (r *UserRegisterRepo) FindForLoginHint(ctx context.Context, accountOrIdenti
 	return &reg, nil
 }
 
-// Create 新增一条待审核注册申请。
+// Create 新增一条待审核注册申请（自动将证件号统一转大写）。
 func (r *UserRegisterRepo) Create(ctx context.Context, reg *model.UserRegister) error {
 	now := time.Now()
 	if reg.RegisterID == "" {
 		reg.RegisterID = uuid.NewString()
 	}
+	reg.IdentityNo = strings.ToUpper(strings.TrimSpace(reg.IdentityNo))
 	if reg.CreateAt.IsZero() {
 		reg.CreateAt = now
 	}
@@ -103,6 +104,7 @@ func (r *UserRegisterRepo) Create(ctx context.Context, reg *model.UserRegister) 
 // ResetRejectedForResubmit 覆盖已驳回的申请记录并重置为待审核状态，返回受影响行数。
 func (r *UserRegisterRepo) ResetRejectedForResubmit(ctx context.Context, reg *model.UserRegister) (int64, error) {
 	now := time.Now()
+	reg.IdentityNo = strings.ToUpper(strings.TrimSpace(reg.IdentityNo))
 	reg.UpdateAt = now
 	tx := r.DB(ctx).
 		Model(&model.UserRegister{}).

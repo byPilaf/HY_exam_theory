@@ -263,7 +263,7 @@
     .btn { min-height: 36px; }
     .btn-sm { min-height: 30px; }
 
-    #qFilterType, #qFilterKeyword, #userKeyword, #userRoleFilter, #newKnowledgeName {
+    #qFilterType, #qFilterScore, #qFilterKeyword, #userKeyword, #userRoleFilter, #newKnowledgeName {
       width: 100% !important; flex: 1 1 140px;
     }
     .q-opts { grid-template-columns: 1fr; }
@@ -425,14 +425,17 @@
         <div class="card">
           <div class="card-hd">
             <div class="row-wrap" style="flex:1;">
-              <select id="qFilterType" class="select" style="width:120px;" onchange="loadQuestions(1)">
+              <select id="qFilterType" class="select" style="width:120px;" onchange="onQFilterTypeChange()">
                 <option value="0">全部题型</option>
                 <option value="1">判断题</option>
                 <option value="2">单选题</option>
                 <option value="3">多选题</option>
                 <option value="4">填空题</option>
               </select>
-              <input id="qFilterKeyword" class="input" style="width:240px;" placeholder="搜索题干或解析..." onkeydown="if(event.key==='Enter')loadQuestions(1)">
+              <select id="qFilterScore" class="select" style="width:140px;" disabled onchange="loadQuestions(1)">
+                <option value="">先选题型再筛分值</option>
+              </select>
+              <input id="qFilterKeyword" class="input" style="width:220px;" placeholder="搜索题干或解析..." onkeydown="if(event.key==='Enter')loadQuestions(1)">
               <button class="btn btn-sm" onclick="loadQuestions(1)">筛选</button>
             </div>
             <div id="qPagerInfo" class="muted">共 0 题</div>
@@ -999,7 +1002,31 @@ async function selectBank(bankID, reRenderList = true) {
     });
   }
   renderKnowledgeChips();
+  syncQScoreOptions();
   loadQuestions(1);
+}
+
+function onQFilterTypeChange() {
+  syncQScoreOptions(true);
+  loadQuestions(1);
+}
+
+function syncQScoreOptions(resetVal = false) {
+  const sel = document.getElementById('qFilterScore');
+  const qtype = Number(document.getElementById('qFilterType').value || 0);
+  const prev = resetVal ? '' : sel.value;
+  if (!qtype || !state.curBank) {
+    sel.disabled = true;
+    sel.innerHTML = '<option value="">先选题型再筛分值</option>';
+    return;
+  }
+  const scores = (state.curBank.type_score_counts || []).filter(x => x.question_type === qtype);
+  sel.disabled = false;
+  sel.innerHTML = '<option value="">全部分值</option>' +
+    scores.map(x => `<option value="${x.score}">${x.score} 分 (${x.count}题)</option>`).join('');
+  if (prev && scores.some(x => String(x.score) === prev)) {
+    sel.value = prev;
+  }
 }
 
 function renderKnowledgeChips() {
@@ -1079,12 +1106,15 @@ async function deleteCurrentBank() {
 async function loadQuestions(page = 1) {
   if (!state.curBank) return;
   state.qPage = page;
+  const qtype = Number(document.getElementById('qFilterType').value || 0);
+  const scoreVal = document.getElementById('qFilterScore').value;
   const body = {
     bank_id: state.curBank.bank_id,
-    question_type: Number(document.getElementById('qFilterType').value || 0),
+    question_type: qtype,
     keyword: document.getElementById('qFilterKeyword').value.trim(),
     page, page_size: 10,
   };
+  if (qtype > 0 && scoreVal !== '') body.default_scores = [Number(scoreVal)];
   if (state.curKnowledgeId) body.knowledge_ids = [state.curKnowledgeId];
   const res = await api('/api/admin/theory/question/list', body);
   if (res.code !== 1) return toast(res.message, true);

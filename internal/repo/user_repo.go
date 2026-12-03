@@ -40,7 +40,7 @@ func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (
 	upper := strings.ToUpper(key)
 	var user model.User
 	err := r.DB(ctx).
-		Where("delete_at IS NULL AND (account = ? OR UPPER(identity_no) = ?)", key, upper).
+		Where("delete_at IS NULL AND (account = ? OR identity_no = ?)", key, upper).
 		First(&user).Error
 	if err != nil {
 		return nil, err
@@ -126,7 +126,7 @@ func (r *UserRepo) ExistsByIdentityNo(ctx context.Context, identityNo, excludeUs
 	if upper == "" {
 		return false, nil
 	}
-	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL AND UPPER(identity_no) = ?", upper)
+	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL AND identity_no = ?", upper)
 	if excludeUserID != "" {
 		q = q.Where("user_id <> ?", excludeUserID)
 	}
@@ -172,7 +172,7 @@ func (r *UserRepo) FindExistingIdentityNos(ctx context.Context, identityNos []st
 	}
 	var existed []string
 	if err := r.DB(ctx).Model(&model.User{}).
-		Where("delete_at IS NULL AND UPPER(identity_no) IN ?", upperList).
+		Where("delete_at IS NULL AND identity_no IN ?", upperList).
 		Pluck("identity_no", &existed).Error; err != nil {
 		return nil, err
 	}
@@ -195,12 +195,13 @@ func (r *UserRepo) CountAdmins(ctx context.Context, activeOnly bool) (int64, err
 	return count, nil
 }
 
-// Create 新增人员记录，自动补全 UUID 与时间戳。
+// Create 新增人员记录，自动补全 UUID、时间戳并将证件号统一转大写。
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	now := time.Now()
 	if user.UserID == "" {
 		user.UserID = uuid.NewString()
 	}
+	user.IdentityNo = strings.ToUpper(strings.TrimSpace(user.IdentityNo))
 	if user.CreateAt.IsZero() {
 		user.CreateAt = now
 	}
@@ -208,7 +209,7 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	return r.DB(ctx).Create(user).Error
 }
 
-// CreateInBatches 批量新增人员记录，自动补全 UUID 与时间戳。
+// CreateInBatches 批量新增人员记录，自动补全 UUID、时间戳并将证件号统一转大写。
 func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batchSize int) error {
 	if len(users) == 0 {
 		return nil
@@ -221,6 +222,7 @@ func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batc
 		if users[i].UserID == "" {
 			users[i].UserID = uuid.NewString()
 		}
+		users[i].IdentityNo = strings.ToUpper(strings.TrimSpace(users[i].IdentityNo))
 		if users[i].CreateAt.IsZero() {
 			users[i].CreateAt = now
 		}
