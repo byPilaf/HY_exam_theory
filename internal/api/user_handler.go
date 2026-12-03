@@ -2,6 +2,8 @@ package api
 
 import (
 	"io"
+	"net/http"
+	"net/url"
 
 	"exam-theory/internal/auth"
 	"exam-theory/internal/service"
@@ -202,4 +204,16 @@ func (h *UserHandler) Import(c *gin.Context) {
 		return
 	}
 	OK(c, res)
+}
+
+// ImportTemplate 动态生成并下载人员批量导入 Excel 模板（含当前系统部门树参考）。
+func (h *UserHandler) ImportTemplate(c *gin.Context) {
+	data, err := h.userService.BuildImportTemplate(c.Request.Context())
+	if err != nil {
+		HandleServiceError(c, err)
+		return
+	}
+	fileName := "人员导入模板.xlsx"
+	c.Header("Content-Disposition", `attachment; filename="user_import_template.xlsx"; filename*=UTF-8''`+url.PathEscape(fileName))
+	c.Data(http.StatusOK, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data)
 }

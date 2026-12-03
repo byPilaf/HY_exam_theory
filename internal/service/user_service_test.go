@@ -73,6 +73,66 @@ func TestDefaultPasswordFromIdentity(t *testing.T) {
 	}
 }
 
+func TestResolveImportDepts(t *testing.T) {
+	depts := []model.Dept{
+		{DeptID: "d1", ParentID: "", DeptName: "总队"},
+		{DeptID: "d2", ParentID: "d1", DeptName: "一大队"},
+		{DeptID: "d3", ParentID: "d2", DeptName: "一中队"},
+		{DeptID: "d4", ParentID: "d1", DeptName: "二大队"},
+		{DeptID: "d5", ParentID: "d4", DeptName: "一中队"}, // 与 d3 同名
+		{DeptID: "d6", ParentID: "d1", DeptName: "教研室"}, // 唯一名称
+	}
+
+	parsed := []parsedImportUser{
+		{row: 2, deptName: "总队/一大队/一中队"},
+		{row: 3, deptName: "教研室"},
+		{row: 4, deptName: "外部临时单位"},
+	}
+	errs := resolveImportDepts(parsed, depts)
+	if len(errs) != 0 {
+		t.Fatalf("预期无歧义错误，实际: %+v", errs)
+	}
+	if parsed[0].deptID != "d3" || parsed[0].deptName != "一中队" {
+		t.Errorf("按全路径匹配失败: %+v", parsed[0])
+	}
+	if parsed[1].deptID != "d6" || parsed[1].deptName != "教研室" {
+		t.Errorf("按唯一短名匹配失败: %+v", parsed[1])
+	}
+	if parsed[2].deptID != "" || parsed[2].deptName != "外部临时单位" {
+		t.Errorf("未命中部门应保留原文本: %+v", parsed[2])
+	}
+
+	ambiguous := []parsedImportUser{{row: 5, deptName: "一中队"}}
+	ambErrs := resolveImportDepts(ambiguous, depts)
+	if len(ambErrs) != 1 || ambErrs[0].Row != 5 {
+		t.Errorf("同名部门应触发歧义提示，实际: %+v", ambErrs)
+	}
+}
+
+func TestBuildUserImportTemplateBytes(t *testing.T) {
+	data, err := BuildUserImportTemplateBytes([]model.Dept{
+		{DeptID: "d1", ParentID: "", DeptName: "总队"},
+		{DeptID: "d2", ParentID: "d1", DeptName: "一大队"},
+	})
+	if err != nil {
+		t.Fatalf("生成模板失败: %v", err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("读取生成的模板失败: %v", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	sheets := f.GetSheetList()
+	if len(sheets) != 4 || sheets[0] != "模板数据" || sheets[1] != "示例数据" || sheets[2] != "填写说明" || sheets[3] != "部门参考" {
+		t.Fatalf("模板工作表结构不符合预期: %+v", sheets)
+	}
+	refRows, _ := f.GetRows("部门参考")
+	if len(refRows) < 3 || refRows[2][1] != "总队/一大队" {
+		t.Errorf("部门参考页内容异常: %+v", refRows)
+	}
+}
+
 func TestParseUserImportExcel_ValidationErrors(t *testing.T) {
 	data := buildTestExcel(t, [][]string{
 		{"姓名", "账号", "证件号", "角色", "密码", "状态"},

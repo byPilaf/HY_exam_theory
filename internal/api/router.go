@@ -98,6 +98,7 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 		adminUser.POST("/status", userHandler.Status)
 		adminUser.POST("/reset_password", userHandler.ResetPassword)
 		adminUser.POST("/import", userHandler.Import)
+		adminUser.GET("/import/template", userHandler.ImportTemplate)
 		if deps.UserRegisterService != nil {
 			adminRegister := adminUser.Group("/register")
 			adminRegister.POST("/list", registerHandler.List)

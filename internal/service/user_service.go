@@ -563,6 +563,7 @@ type parsedImportUser struct {
 	account    string
 	identityNo string
 	name       string
+	deptID     string
 	deptName   string
 	role       string
 	status     int16
@@ -618,6 +619,21 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 		})
 	}
 
+	// 若配置了部门树，尝试按全路径或唯一部门名自动回填 dept_id（重名时提示填写全路径）。
+	if s.depts != nil {
+		allDepts, err := s.depts.ListAll(ctx)
+		if err != nil {
+			return nil, WrapBizError("查询部门树失败", err)
+		}
+		if deptErrors := resolveImportDepts(parsed, allDepts); len(deptErrors) > 0 {
+			return nil, NewBizDataError("Excel 部门信息存在歧义，未导入任何记录", ImportUserResult{
+				TotalCount:    len(parsed),
+				ImportedCount: 0,
+				Errors:        deptErrors,
+			})
+		}
+	}
+
 	// 在事务外完成全部密码哈希计算，缩短事务持锁时间。
 	usersToCreate := make([]model.User, 0, len(parsed))
 	for _, item := range parsed {
@@ -632,6 +648,7 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 			Account:      item.account,
 			PasswordHash: string(hash),
 			Name:         item.name,
+			DeptID:       item.deptID,
 			DeptName:     item.deptName,
 			Role:         item.role,
 			Status:       item.status,
@@ -711,7 +728,14 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 	if len(sheets) == 0 {
 		return nil, nil, NewBizError("Excel 中不包含工作表")
 	}
-	rows, err := f.GetRows(sheets[0])
+	targetSheet := sheets[0]
+	for _, name := range sheets {
+		if strings.TrimSpace(name) == "模板数据" {
+			targetSheet = name
+			break
+		}
+	}
+	rows, err := f.GetRows(targetSheet)
 	if err != nil {
 		return nil, nil, WrapBizError("读取 Excel 数据失败", err)
 	}
@@ -840,7 +864,7 @@ func mapUserImportHeaders(header []string) map[string]int {
 			idx["identity_no"] = i
 		case "部门", "单位", "所属部门", "所属单位", "dept_name":
 			idx["dept_name"] = i
-		case "角色", "role":
+		case "角色", "人员角色", "role":
 			idx["role"] = i
 		case "密码", "初始密码", "password":
 			idx["password"] = i
