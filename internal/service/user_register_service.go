@@ -22,11 +22,12 @@ type UserRegisterService struct {
 	tx        db.TxManager           // 事务管理器
 	users     *repo.UserRepo         // 正式人员数据访问层
 	registers *repo.UserRegisterRepo // 注册申请数据访问层
+	depts     *repo.DeptRepo         // 部门数据访问层（用于 dept_id 校验与名称回填）
 }
 
 // NewUserRegisterService 创建自助注册与审批服务实例。
-func NewUserRegisterService(tx db.TxManager, users *repo.UserRepo, registers *repo.UserRegisterRepo) *UserRegisterService {
-	return &UserRegisterService{tx: tx, users: users, registers: registers}
+func NewUserRegisterService(tx db.TxManager, users *repo.UserRepo, registers *repo.UserRegisterRepo, depts *repo.DeptRepo) *UserRegisterService {
+	return &UserRegisterService{tx: tx, users: users, registers: registers, depts: depts}
 }
 
 // RegisterInput 公开自助注册请求入参。
@@ -35,6 +36,7 @@ type RegisterInput struct {
 	IdentityNo string `json:"identity_no"` // 证件号/工号（自动转大写）
 	Password   string `json:"password"`    // 登录密码（6-64 位）
 	Name       string `json:"name"`        // 姓名（必填）
+	DeptID     string `json:"dept_id"`     // 所属部门 ID（选填，传了自动回填部门名称）
 	DeptName   string `json:"dept_name"`   // 所属部门/单位名称（选填）
 	Role       string `json:"role"`        // 申请角色：examinee / manager（默认 examinee，禁止自助申请 admin）
 }
@@ -81,6 +83,7 @@ type UserRegisterDTO struct {
 	Account         string `json:"account"`                   // 申请登录账号
 	IdentityNo      string `json:"identity_no"`               // 申请证件号/工号
 	Name            string `json:"name"`                      // 申请人姓名
+	DeptID          string `json:"dept_id"`                   // 申请所属部门 ID
 	DeptName        string `json:"dept_name"`                 // 所属部门/单位名称
 	Role            string `json:"role"`                      // 申请角色
 	AuditStatus     int16  `json:"audit_status"`              // 审核状态：0 待审核 / 1 已通过 / 2 已驳回
@@ -105,6 +108,7 @@ func ToUserRegisterDTO(r model.UserRegister) UserRegisterDTO {
 		Account:         r.Account,
 		IdentityNo:      r.IdentityNo,
 		Name:            r.Name,
+		DeptID:          r.DeptID,
 		DeptName:        r.DeptName,
 		Role:            r.Role,
 		AuditStatus:     r.AuditStatus,
@@ -138,6 +142,7 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 	name := strings.TrimSpace(input.Name)
 	account := strings.TrimSpace(input.Account)
 	identityNo := strings.ToUpper(strings.TrimSpace(input.IdentityNo))
+	deptID := strings.TrimSpace(input.DeptID)
 	deptName := strings.TrimSpace(input.DeptName)
 	role := strings.TrimSpace(input.Role)
 	if role == "" {
@@ -172,6 +177,16 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 
 	var registerID string
 	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
+		if deptID != "" && s.depts != nil {
+			dept, err := s.depts.GetByID(txCtx, deptID)
+			if err != nil {
+				if repo.IsNotFound(err) {
+					return NewBizError("所选部门不存在")
+				}
+				return WrapBizError("查询部门信息失败", err)
+			}
+			deptName = dept.DeptName
+		}
 		if account != "" {
 			exists, err := s.users.ExistsByAccount(txCtx, account, "")
 			if err != nil {
@@ -212,6 +227,7 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 			rejectedToReuse.IdentityNo = identityNo
 			rejectedToReuse.PasswordHash = string(hash)
 			rejectedToReuse.Name = name
+			rejectedToReuse.DeptID = deptID
 			rejectedToReuse.DeptName = deptName
 			rejectedToReuse.Role = role
 			rows, err := s.registers.ResetRejectedForResubmit(txCtx, rejectedToReuse)
@@ -231,6 +247,7 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 			IdentityNo:   identityNo,
 			PasswordHash: string(hash),
 			Name:         name,
+			DeptID:       deptID,
 			DeptName:     deptName,
 			Role:         role,
 			AuditStatus:  model.RegisterStatusPending,
@@ -374,6 +391,7 @@ func (s *UserRegisterService) Approve(ctx context.Context, operator port.Princip
 			Account:      reg.Account,
 			PasswordHash: reg.PasswordHash,
 			Name:         reg.Name,
+			DeptID:       reg.DeptID,
 			DeptName:     reg.DeptName,
 			Role:         finalRole,
 			Status:       model.UserStatusActive,

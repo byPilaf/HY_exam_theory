@@ -51,10 +51,11 @@ func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (
 // UserListFilter 人员列表筛选与分页条件。
 type UserListFilter struct {
 	PageQuery
-	Keyword  string // 关键字（匹配姓名、账号、证件号、部门）
-	DeptName string // 部门名称精确或模糊筛选
-	Role     string // 角色筛选：admin / manager / examinee
-	Status   *int16 // 状态筛选：1 正常 / 0 停用（nil 表示不限）
+	Keyword  string   // 关键字（匹配姓名、账号、证件号、部门）
+	DeptIDs  []string // 部门 ID 集合筛选（包含选定部门及其子孙部门）
+	DeptName string   // 部门名称模糊筛选
+	Role     string   // 角色筛选：admin / manager / examinee
+	Status   *int16   // 状态筛选：1 正常 / 0 停用（nil 表示不限）
 }
 
 // List 按条件分页查询未软删人员列表。
@@ -68,6 +69,9 @@ func (r *UserRepo) List(ctx context.Context, filter UserListFilter) (*PageResult
 			"LOWER(name) LIKE ? OR LOWER(account) LIKE ? OR LOWER(identity_no) LIKE ? OR LOWER(dept_name) LIKE ?",
 			like, like, like, like,
 		)
+	}
+	if len(filter.DeptIDs) > 0 {
+		q = q.Where("dept_id IN ?", filter.DeptIDs)
 	}
 	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
 		like := "%" + strings.ToLower(dept) + "%"
@@ -231,8 +235,30 @@ func (r *UserRepo) UpdateProfile(ctx context.Context, user *model.User) error {
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", user.UserID).
-		Select("account", "name", "dept_name", "identity_no", "role", "status", "update_at").
+		Select("account", "name", "dept_id", "dept_name", "identity_no", "role", "status", "update_at").
 		Updates(user).Error
+}
+
+// CountByDeptID 统计归属指定部门的未软删人员数量（删除部门前的引用保护）。
+func (r *UserRepo) CountByDeptID(ctx context.Context, deptID string) (int64, error) {
+	var count int64
+	if err := r.DB(ctx).Model(&model.User{}).
+		Where("delete_at IS NULL AND dept_id = ?", deptID).
+		Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+// UpdateDeptNameByDeptID 部门改名时同步刷新关联人员的冗余 dept_name。
+func (r *UserRepo) UpdateDeptNameByDeptID(ctx context.Context, deptID, deptName string) error {
+	return r.DB(ctx).
+		Model(&model.User{}).
+		Where("delete_at IS NULL AND dept_id = ?", deptID).
+		Updates(map[string]any{
+			"dept_name": deptName,
+			"update_at": time.Now(),
+		}).Error
 }
 
 // UpdateStatus 局部更新账号启用/停用状态（使用 map 避免 status=0 被忽略）。

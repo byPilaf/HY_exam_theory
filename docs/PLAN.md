@@ -33,6 +33,9 @@
   - `POST /api/admin/user/reset_password`（管理员重置密码）
   - `POST /api/admin/user/import`（Excel 批量导入人员，全量校验通过再事务写入）
   - `POST /api/admin/user/register/list|approve|reject`（自助注册审批列表、加行锁审批通过创建正式账号、驳回必填原因）
+- [x] **精简版部门树管理**：
+  - `POST /api/auth/dept/tree`（公开部门树，供自助注册下拉选择）
+  - `POST /api/admin/dept/{tree,add,edit,del}`（多级部门树管理、防成环校验、改名同步冗余 `dept_name`、子部门/人员删除保护）
 - [x] **文件上传**：
   - `POST /api/upload_file`（支持 `file_tip` 子目录，SHA256 去重写入 `exam_theory_file`，返回 `file_id` 与 `file_path`）
 - [x] **验收标准**：能用管理员登录、新增/导入考生账号、停用/启用账号、上传试题图片并通过静态路径访问。

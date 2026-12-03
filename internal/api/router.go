@@ -21,6 +21,7 @@ type RouterDeps struct {
 	Users               *repo.UserRepo               // 人员数据访问层
 	UserService         *service.UserService         // 人员业务服务
 	UserRegisterService *service.UserRegisterService // 自助注册与审批业务服务
+	DeptService         *service.DeptService         // 部门树管理业务服务
 	FileService         *service.FileService         // 文件上传业务服务
 }
 
@@ -55,13 +56,17 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 	authHandler := NewAuthHandler(deps.Users, deps.LocalJWT, deps.UserService, deps.UserRegisterService)
 	userHandler := NewUserHandler(deps.UserService)
 	registerHandler := NewUserRegisterHandler(deps.UserRegisterService)
+	deptHandler := NewDeptHandler(deps.DeptService)
 	fileHandler := NewFileHandler(deps.FileService)
 
-	// 公开认证接口（独立模式登录与自助注册）
+	// 公开认证接口（独立模式登录、自助注册与注册页部门树）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
 		root.POST("/auth/login", authHandler.Login)
 		if deps.UserRegisterService != nil {
 			root.POST("/auth/register", authHandler.Register)
+		}
+		if deps.DeptService != nil {
+			root.POST("/auth/dept/tree", deptHandler.Tree)
 		}
 	}
 
@@ -76,6 +81,13 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 
 	// 管理端路由分组（管理员 / 考务教员）
 	admin := authed.Group("/admin", RequireRoles(port.RoleAdmin, port.RoleManager))
+	if deps.DeptService != nil {
+		adminDept := admin.Group("/dept")
+		adminDept.POST("/tree", deptHandler.Tree)
+		adminDept.POST("/add", deptHandler.Add)
+		adminDept.POST("/edit", deptHandler.Edit)
+		adminDept.POST("/del", deptHandler.Del)
+	}
 	if deps.UserService != nil {
 		adminUser := admin.Group("/user")
 		adminUser.POST("/add", userHandler.Add)

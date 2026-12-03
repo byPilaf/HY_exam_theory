@@ -112,6 +112,7 @@ func (r *UserRegisterRepo) ResetRejectedForResubmit(ctx context.Context, reg *mo
 			"identity_no":     reg.IdentityNo,
 			"password_hash":   reg.PasswordHash,
 			"name":            reg.Name,
+			"dept_id":         reg.DeptID,
 			"dept_name":       reg.DeptName,
 			"role":            reg.Role,
 			"audit_status":    model.RegisterStatusPending,

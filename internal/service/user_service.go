@@ -25,11 +25,12 @@ const (
 type UserService struct {
 	tx    db.TxManager   // 事务管理器
 	users *repo.UserRepo // 人员数据访问层
+	depts *repo.DeptRepo // 部门数据访问层（用于 dept_id 校验与子树筛选）
 }
 
 // NewUserService 创建人员业务服务实例。
-func NewUserService(tx db.TxManager, users *repo.UserRepo) *UserService {
-	return &UserService{tx: tx, users: users}
+func NewUserService(tx db.TxManager, users *repo.UserRepo, depts *repo.DeptRepo) *UserService {
+	return &UserService{tx: tx, users: users, depts: depts}
 }
 
 // UserDTO 对外返回的人员视图结构（不含密码哈希，时间统一格式化）。
@@ -40,6 +41,7 @@ type UserDTO struct {
 	IdentityNo string `json:"identity_no"`           // 证件号/工号（大写）
 	Account    string `json:"account"`               // 登录账号
 	Name       string `json:"name"`                  // 姓名
+	DeptID     string `json:"dept_id"`               // 所属部门 ID
 	DeptName   string `json:"dept_name"`             // 所属部门/单位名称
 	Role       string `json:"role"`                  // 角色：admin / manager / examinee
 	Status     int16  `json:"status"`                // 状态：1 正常 / 0 停用
@@ -56,6 +58,7 @@ func ToUserDTO(u model.User) UserDTO {
 		IdentityNo: u.IdentityNo,
 		Account:    u.Account,
 		Name:       u.Name,
+		DeptID:     u.DeptID,
 		DeptName:   u.DeptName,
 		Role:       u.Role,
 		Status:     u.Status,
@@ -67,10 +70,11 @@ func ToUserDTO(u model.User) UserDTO {
 // CreateUserInput 新增人员请求参数。
 type CreateUserInput struct {
 	Account    string `json:"account"`     // 登录账号（与证件号至少填一项）
-	Password   string `json:"password"`    // 初始密码（至少 6 位）
+	Password   string `json:"password"`    // 初始密码（留空时默认取身份证/证件号后 6 位）
 	Name       string `json:"name"`        // 姓名（必填）
 	IdentityNo string `json:"identity_no"` // 证件号/工号（自动转大写）
-	DeptName   string `json:"dept_name"`   // 所属部门/单位名称
+	DeptID     string `json:"dept_id"`     // 所属部门 ID（可选，传了自动同步部门名称）
+	DeptName   string `json:"dept_name"`   // 所属部门/单位名称（未传 dept_id 时可手填）
 	Role       string `json:"role"`        // 角色（默认 examinee）
 	Status     *int16 `json:"status"`      // 状态（默认 1 正常）
 }
@@ -81,6 +85,7 @@ type UpdateUserInput struct {
 	Account    string `json:"account"`     // 登录账号（与证件号至少填一项）
 	Name       string `json:"name"`        // 姓名（必填）
 	IdentityNo string `json:"identity_no"` // 证件号/工号（自动转大写）
+	DeptID     string `json:"dept_id"`     // 所属部门 ID（可选，传了自动同步部门名称）
 	DeptName   string `json:"dept_name"`   // 所属部门/单位名称
 	Role       string `json:"role"`        // 角色：admin / manager / examinee
 	Status     *int16 `json:"status"`      // 状态：1 正常 / 0 停用（nil 时保持原值）
@@ -90,7 +95,8 @@ type UpdateUserInput struct {
 type ListUserInput struct {
 	repo.PageQuery
 	Keyword  string `json:"keyword"`   // 关键字（姓名/账号/证件号/部门）
-	DeptName string `json:"dept_name"` // 部门筛选
+	DeptID   string `json:"dept_id"`   // 部门 ID 筛选（自动包含子孙部门）
+	DeptName string `json:"dept_name"` // 部门名称模糊筛选
 	Role     string `json:"role"`      // 角色筛选
 	Status   *int16 `json:"status"`    // 状态筛选
 }
@@ -144,6 +150,7 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 	account := strings.TrimSpace(input.Account)
 	identityNo := strings.ToUpper(strings.TrimSpace(input.IdentityNo))
 	name := strings.TrimSpace(input.Name)
+	deptID := strings.TrimSpace(input.DeptID)
 	deptName := strings.TrimSpace(input.DeptName)
 	role := strings.TrimSpace(input.Role)
 	if role == "" {
@@ -197,12 +204,23 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 		Account:      account,
 		PasswordHash: string(hash),
 		Name:         name,
+		DeptID:       deptID,
 		DeptName:     deptName,
 		Role:         role,
 		Status:       status,
 	}
 
 	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
+		if deptID != "" && s.depts != nil {
+			dept, err := s.depts.GetByID(txCtx, deptID)
+			if err != nil {
+				if repo.IsNotFound(err) {
+					return NewBizError("所选部门不存在")
+				}
+				return WrapBizError("查询部门信息失败", err)
+			}
+			user.DeptName = dept.DeptName
+		}
 		if account != "" {
 			exists, err := s.users.ExistsByAccount(txCtx, account, "")
 			if err != nil {
@@ -239,6 +257,7 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 	account := strings.TrimSpace(input.Account)
 	identityNo := strings.ToUpper(strings.TrimSpace(input.IdentityNo))
 	name := strings.TrimSpace(input.Name)
+	deptID := strings.TrimSpace(input.DeptID)
 	deptName := strings.TrimSpace(input.DeptName)
 	role := strings.TrimSpace(input.Role)
 
@@ -319,9 +338,21 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 			}
 		}
 
+		if deptID != "" && s.depts != nil {
+			dept, err := s.depts.GetByID(txCtx, deptID)
+			if err != nil {
+				if repo.IsNotFound(err) {
+					return NewBizError("所选部门不存在")
+				}
+				return WrapBizError("查询部门信息失败", err)
+			}
+			deptName = dept.DeptName
+		}
+
 		existing.Account = account
 		existing.IdentityNo = identityNo
 		existing.Name = name
+		existing.DeptID = deptID
 		existing.DeptName = deptName
 		existing.Role = targetRole
 		existing.Status = targetStatus
@@ -392,9 +423,24 @@ func (s *UserService) List(ctx context.Context, input ListUserInput) (*repo.Page
 	if input.Status != nil && !isValidStatus(*input.Status) {
 		return nil, NewBizError("状态筛选参数不合法")
 	}
+
+	var deptIDs []string
+	if deptID := strings.TrimSpace(input.DeptID); deptID != "" {
+		if s.depts != nil {
+			allDepts, err := s.depts.ListAll(ctx)
+			if err != nil {
+				return nil, WrapBizError("查询部门层级失败", err)
+			}
+			deptIDs = collectSubtreeIDsFromList(allDepts, deptID)
+		} else {
+			deptIDs = []string{deptID}
+		}
+	}
+
 	pageRes, err := s.users.List(ctx, repo.UserListFilter{
 		PageQuery: input.PageQuery,
 		Keyword:   input.Keyword,
+		DeptIDs:   deptIDs,
 		DeptName:  input.DeptName,
 		Role:      strings.TrimSpace(input.Role),
 		Status:    input.Status,

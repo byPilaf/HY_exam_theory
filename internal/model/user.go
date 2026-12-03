@@ -24,7 +24,8 @@ type User struct {
 	Account      string     `gorm:"column:account" json:"account"`            // 登录账号（独立模式使用）
 	PasswordHash string     `gorm:"column:password_hash" json:"-"`            // bcrypt 密码哈希（组件模式可为空）
 	Name         string     `gorm:"column:name" json:"name"`                  // 姓名
-	DeptName     string     `gorm:"column:dept_name" json:"dept_name"`        // 所属部门/单位名称
+	DeptID       string     `gorm:"column:dept_id" json:"dept_id"`            // 所属部门 ID（关联 exam_theory_dept.dept_id，可为空）
+	DeptName     string     `gorm:"column:dept_name" json:"dept_name"`        // 所属部门/单位名称（冗余快照，便于列表展示与组件模式解耦）
 	Role         string     `gorm:"column:role" json:"role"`                  // 角色：admin 管理员 / manager 考务教员 / examinee 考生
 	Status       int16      `gorm:"column:status" json:"status"`              // 账号状态：1 正常 / 0 停用
 	CreateAt     time.Time  `gorm:"column:create_at" json:"create_at"`        // 创建时间
@@ -41,6 +42,7 @@ type UserRegister struct {
 	IdentityNo    string     `gorm:"column:identity_no" json:"identity_no"`            // 申请证件号/工号（统一大写）
 	PasswordHash  string     `gorm:"column:password_hash" json:"-"`                    // bcrypt 密码哈希
 	Name          string     `gorm:"column:name" json:"name"`                          // 申请人姓名
+	DeptID        string     `gorm:"column:dept_id" json:"dept_id"`                    // 申请所属部门 ID（关联 exam_theory_dept.dept_id）
 	DeptName      string     `gorm:"column:dept_name" json:"dept_name"`                // 所属部门/单位名称
 	Role          string     `gorm:"column:role" json:"role"`                          // 申请角色：examinee / manager
 	AuditStatus   int16      `gorm:"column:audit_status" json:"audit_status"`          // 审核状态：0 待审核 / 1 已通过 / 2 已驳回

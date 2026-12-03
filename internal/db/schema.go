@@ -10,6 +10,15 @@ import (
 // 所有表均以 exam_theory_ 开头，主键为应用层生成的 UUID（varchar(36)），JSON 内容以 text 存储。
 func InitSchema(gormDB *gorm.DB) error {
 	statements := []string{
+		`CREATE TABLE IF NOT EXISTS exam_theory_dept (
+			dept_id varchar(36) PRIMARY KEY,
+			parent_id varchar(36) NOT NULL DEFAULT '',
+			dept_name varchar(100) NOT NULL,
+			dept_sort integer NOT NULL DEFAULT 0,
+			create_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			update_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			delete_at timestamptz
+		)`,
 		`CREATE TABLE IF NOT EXISTS exam_theory_user (
 			user_id varchar(36) PRIMARY KEY,
 			source varchar(32) NOT NULL DEFAULT 'local',
@@ -18,6 +27,7 @@ func InitSchema(gormDB *gorm.DB) error {
 			account varchar(64) NOT NULL DEFAULT '',
 			password_hash varchar(128) NOT NULL DEFAULT '',
 			name varchar(64) NOT NULL,
+			dept_id varchar(36) NOT NULL DEFAULT '',
 			dept_name varchar(200) NOT NULL DEFAULT '',
 			role varchar(20) NOT NULL DEFAULT 'examinee',
 			status smallint NOT NULL DEFAULT 1,
@@ -31,6 +41,7 @@ func InitSchema(gormDB *gorm.DB) error {
 			identity_no varchar(64) NOT NULL DEFAULT '',
 			password_hash varchar(128) NOT NULL,
 			name varchar(64) NOT NULL,
+			dept_id varchar(36) NOT NULL DEFAULT '',
 			dept_name varchar(200) NOT NULL DEFAULT '',
 			role varchar(20) NOT NULL DEFAULT 'examinee',
 			audit_status smallint NOT NULL DEFAULT 0,
@@ -237,6 +248,7 @@ func InitSchema(gormDB *gorm.DB) error {
 			answer_at timestamptz
 		)`,
 		// 索引
+		`CREATE INDEX IF NOT EXISTS idx_et_dept_parent ON exam_theory_dept(parent_id, dept_sort)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_user_account ON exam_theory_user(account)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_user_reg_status ON exam_theory_user_register(audit_status, create_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_user_reg_account ON exam_theory_user_register(account)`,
@@ -272,11 +284,22 @@ func InitSchema(gormDB *gorm.DB) error {
 	// 历史表增量补列入口：后续为已有表新增字段时，除同步更新上方 CREATE TABLE、Model 与 schema_comments.go 外，
 	// 只需在此处追加一条 ColumnMigration，启动时会自动按库内实际列状态幂等补齐。
 	columnMigrations := []ColumnMigration{
-		// 示例：{Table: "exam_theory_user", Column: "phone", Definition: "varchar(32) NOT NULL DEFAULT ''"},
+		{Table: "exam_theory_user", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
+		{Table: "exam_theory_user_register", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
 	}
 	for _, m := range columnMigrations {
 		if err := AddColumnIfMissing(gormDB, m.Table, m.Column, m.Definition); err != nil {
 			return err
+		}
+	}
+
+	// 依赖增量列的索引在补列之后创建，确保老库升级不报错。
+	postMigrationStatements := []string{
+		`CREATE INDEX IF NOT EXISTS idx_et_user_dept ON exam_theory_user(dept_id)`,
+	}
+	for _, stmt := range postMigrationStatements {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			return fmt.Errorf("初始化增量索引失败: %w", err)
 		}
 	}
 	return nil

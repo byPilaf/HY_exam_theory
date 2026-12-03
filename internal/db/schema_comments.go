@@ -18,6 +18,19 @@ type tableCommentSpec struct {
 func InitSchemaComments(gormDB *gorm.DB) error {
 	specs := []tableCommentSpec{
 		{
+			Table:   "exam_theory_dept",
+			Comment: "精简版部门/单位树表",
+			Columns: map[string]string{
+				"dept_id":   "部门主键 UUID",
+				"parent_id": "上级部门 ID（为空表示顶级部门）",
+				"dept_name": "部门名称（同级唯一）",
+				"dept_sort": "同级排序号（升序）",
+				"create_at": "创建时间",
+				"update_at": "更新时间",
+				"delete_at": "软删除时间（为空表示未删除）",
+			},
+		},
+		{
 			Table:   "exam_theory_user",
 			Comment: "人员主表（独立模式）兼组件镜像表（组件模式）",
 			Columns: map[string]string{
@@ -28,7 +41,8 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 				"account":       "登录账号（独立模式使用）",
 				"password_hash": "bcrypt 密码哈希（组件模式可为空）",
 				"name":          "姓名",
-				"dept_name":     "所属部门/单位名称",
+				"dept_id":       "所属部门 ID（关联 exam_theory_dept.dept_id）",
+				"dept_name":     "所属部门/单位名称（冗余快照）",
 				"role":          "角色：admin 管理员 / manager 考务教员 / examinee 考生",
 				"status":        "账号状态：1 正常 / 0 停用",
 				"create_at":     "创建时间",
@@ -45,6 +59,7 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 				"identity_no":     "申请证件号/工号（统一大写）",
 				"password_hash":   "bcrypt 密码哈希",
 				"name":            "申请人姓名",
+				"dept_id":         "申请所属部门 ID（关联 exam_theory_dept.dept_id）",
 				"dept_name":       "所属部门/单位名称",
 				"role":            "申请角色：examinee 考生 / manager 考务教员",
 				"audit_status":    "审核状态：0 待审核 / 1 已通过 / 2 已驳回",

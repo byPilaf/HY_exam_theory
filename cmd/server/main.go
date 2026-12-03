@@ -51,6 +51,7 @@ func main() {
 
 	// 依赖装配
 	txManager := db.NewTxManager(gormDB)
+	deptRepo := repo.NewDeptRepo(gormDB)
 	userRepo := repo.NewUserRepo(gormDB)
 	userRegisterRepo := repo.NewUserRegisterRepo(gormDB)
 	fileRepo := repo.NewFileRepo(gormDB)
@@ -61,8 +62,9 @@ func main() {
 	var fileStore port.FileStore = storage.NewLocalFileStore(cfg.File.StorageDir, cfg.File.PublicPrefix)
 	_ = resultSink // 后续接入答卷交卷/作废 Service 时直接注入
 
-	userService := service.NewUserService(txManager, userRepo)
-	userRegisterService := service.NewUserRegisterService(txManager, userRepo, userRegisterRepo)
+	deptService := service.NewDeptService(txManager, deptRepo, userRepo)
+	userService := service.NewUserService(txManager, userRepo, deptRepo)
+	userRegisterService := service.NewUserRegisterService(txManager, userRepo, userRegisterRepo, deptRepo)
 	fileService := service.NewFileService(fileRepo, fileStore)
 
 	if cfg.Mode == config.ModeStandalone {
@@ -87,6 +89,7 @@ func main() {
 		Users:               userRepo,
 		UserService:         userService,
 		UserRegisterService: userRegisterService,
+		DeptService:         deptService,
 		FileService:         fileService,
 	})
 
