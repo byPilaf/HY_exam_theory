@@ -347,7 +347,7 @@
       </div>
       <div class="grid-2">
         <div class="field"><label>登录账号（可留空）</label><input id="regAccount" class="input" placeholder="默认用证件号"></div>
-        <div class="field"><label>密码（可留空）</label><input id="regPassword" type="password" class="input" placeholder="默认证件后6位"></div>
+        <div class="field"><label>登录密码 *</label><input id="regPassword" type="password" class="input" required minlength="6" maxlength="64" placeholder="请输入 6-64 位密码"></div>
       </div>
       <div class="field">
         <label>所属部门（来自公开部门树）</label>
@@ -565,13 +565,14 @@
           </div>
           <div class="field">
             <label>默认分值 *</label>
-            <input id="qmScore" type="number" step="0.5" min="0.01" class="input" value="2" required>
+            <input id="qmScore" type="number" step="any" min="0.01" class="input" value="2" required>
           </div>
         </div>
         <div class="grid-2">
           <div class="field">
             <label>所属知识点</label>
-            <select id="qmKnowledge" class="select"><option value="">未分类</option></select>
+            <select id="qmKnowledge" class="select" onchange="if(this.value)document.getElementById('qmKnowledgeNew').value=''"><option value="">未分类</option></select>
+            <input id="qmKnowledgeNew" class="input" style="margin-top:6px;" maxlength="30" placeholder="或直接输入新知识点名（保存时自动创建）" oninput="if(this.value.trim())document.getElementById('qmKnowledge').value=''">
           </div>
           <div class="field">
             <label>题目配图（可选，调用 /api/upload_file）</label>
@@ -1174,6 +1175,7 @@ function openQuestionModal(q = null) {
   const kSel = document.getElementById('qmKnowledge');
   kSel.innerHTML = '<option value="">未分类</option>' + state.knowledges.map(k => `<option value="${esc(k.knowledge_id)}">${esc(k.knowledge_name)}</option>`).join('');
   kSel.value = (q && q.knowledge_id) ? q.knowledge_id : '';
+  document.getElementById('qmKnowledgeNew').value = '';
 
   ['A','B','C','D'].forEach((key, idx) => {
     const opt = q && q.options ? q.options[idx] : null;
@@ -1268,13 +1270,15 @@ async function saveQuestion(e) {
   }
 
   const kVal = document.getElementById('qmKnowledge').value;
+  const kNewName = document.getElementById('qmKnowledgeNew').value.trim();
   const imgVal = document.getElementById('qmImageFileId').value;
   const path = id ? '/api/admin/theory/question/edit' : '/api/admin/theory/question/add';
   const res = await api(path, {
     question_id: id,
     bank_id: state.curBank.bank_id,
     question_type: qtype,
-    knowledge_id: kVal || null,
+    knowledge_id: kNewName ? null : (kVal || null),
+    knowledge_name: kNewName,
     default_score: Number(document.getElementById('qmScore').value),
     stem: document.getElementById('qmStem').value,
     image_file_id: imgVal || null,
@@ -1531,7 +1535,7 @@ async function loadRegisters() {
       <td>${esc(r.identity_no)}</td>
       <td>${esc(r.account)}</td>
       <td>${esc(r.dept_name || '-')}</td>
-      <td><span class="badge ${cls}">${lbl}</span>${r.reject_reason ? '<div class="muted">' + esc(r.reject_reason) + '</div>' : ''}</td>
+      <td><span class="badge ${cls}">${lbl}</span>${r.audit_remark ? '<div class="muted">' + esc(r.audit_remark) + '</div>' : ''}</td>
       <td>${esc(r.create_at)}</td>
       <td>${r.audit_status === 0 ? `<div class="row" style="gap:4px;">
         <button class="btn btn-success btn-sm" onclick="approveReg('${r.register_id}')">通过</button>
@@ -1551,7 +1555,7 @@ async function approveReg(id) {
 async function rejectReg(id) {
   const reason = prompt('请输入驳回原因：');
   if (!reason || !reason.trim()) return;
-  const res = await api('/api/admin/user/register/reject', { register_id: id, reject_reason: reason.trim() });
+  const res = await api('/api/admin/user/register/reject', { register_id: id, remark: reason.trim() });
   if (res.code !== 1) return toast(res.message, true);
   toast('已驳回申请');
   loadRegisters();

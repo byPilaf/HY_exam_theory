@@ -31,6 +31,17 @@ func (r *KnowledgeRepo) GetByID(ctx context.Context, knowledgeID string) (*model
 	return &k, nil
 }
 
+// GetByBankAndName 按题库 ID 与知识点名称查询未软删知识点。
+func (r *KnowledgeRepo) GetByBankAndName(ctx context.Context, bankID, name string) (*model.Knowledge, error) {
+	var k model.Knowledge
+	if err := r.DB(ctx).
+		Where("bank_id = ? AND delete_at IS NULL AND knowledge_name = ?", bankID, strings.TrimSpace(name)).
+		First(&k).Error; err != nil {
+		return nil, err
+	}
+	return &k, nil
+}
+
 // ListByBank 查询指定题库下全部未软删知识点（按排序号升序）。
 func (r *KnowledgeRepo) ListByBank(ctx context.Context, bankID string) ([]model.Knowledge, error) {
 	list := make([]model.Knowledge, 0)

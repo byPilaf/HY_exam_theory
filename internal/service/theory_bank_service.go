@@ -152,16 +152,17 @@ type QuestionDTO struct {
 
 // QuestionSaveInput 新增或编辑试题入参。
 type QuestionSaveInput struct {
-	QuestionID   string          `json:"question_id"`   // 试题 ID（编辑时必填）
-	BankID       string          `json:"bank_id"`       // 所属题库 ID（新增时必填）
-	QuestionType int             `json:"question_type"` // 题型：1 判断 / 2 单选 / 3 多选 / 4 填空
-	KnowledgeID  *string         `json:"knowledge_id"`  // 知识点 ID（可选，空串或全零 UUID 视为未分类）
-	DefaultScore float64         `json:"default_score"` // 默认分值（>0，最多两位小数）
-	Stem         string          `json:"stem"`          // 题干
-	ImageFileID  *string         `json:"image_file_id"` // 配图文件 ID（可选）
-	Options      []theory.Option `json:"options"`       // 选项列表（单选/多选必填）
-	Answer       theory.Answer   `json:"answer"`        // 标准答案
-	Analysis     string          `json:"analysis"`      // 解析说明（可选，不超过 2000 字）
+	QuestionID    string          `json:"question_id"`    // 试题 ID（编辑时必填）
+	BankID        string          `json:"bank_id"`        // 所属题库 ID（新增时必填）
+	QuestionType  int             `json:"question_type"`  // 题型：1 判断 / 2 单选 / 3 多选 / 4 填空
+	KnowledgeID   *string         `json:"knowledge_id"`   // 知识点 ID（可选，空串或全零 UUID 视为未分类）
+	KnowledgeName string          `json:"knowledge_name"` // 知识点名称（可选；当 knowledge_id 为空且非空时，同题库内自动查找或新建并关联）
+	DefaultScore  float64         `json:"default_score"`  // 默认分值（>0，最多两位小数）
+	Stem          string          `json:"stem"`           // 题干
+	ImageFileID   *string         `json:"image_file_id"`  // 配图文件 ID（可选）
+	Options       []theory.Option `json:"options"`        // 选项列表（单选/多选必填）
+	Answer        theory.Answer   `json:"answer"`         // 标准答案
+	Analysis      string          `json:"analysis"`       // 解析说明（可选，不超过 2000 字）
 }
 
 // QuestionListInput 试题分页查询入参。
@@ -660,6 +661,14 @@ func (s *TheoryBankService) saveQuestion(ctx context.Context, in QuestionSaveInp
 	}
 
 	knowledgeID := normalizeOptionalUUID(in.KnowledgeID)
+	knowledgeName := strings.TrimSpace(in.KnowledgeName)
+	if knowledgeID == nil && knowledgeName != "" {
+		if knowledgeName == "未分类" {
+			knowledgeName = ""
+		} else if utf8.RuneCountInString(knowledgeName) > 30 {
+			return nil, NewBizError("知识点名称不能超过 30 字")
+		}
+	}
 	imageFileID := normalizeOptionalUUID(in.ImageFileID)
 
 	var savedID string
@@ -680,6 +689,31 @@ func (s *TheoryBankService) saveQuestion(ctx context.Context, in QuestionSaveInp
 			}
 			if k.BankID != bankID {
 				return NewBizError("知识点不属于该题库")
+			}
+		} else if knowledgeName != "" {
+			// 未传 knowledge_id 但传入了 knowledge_name：同题库内已存在则复用，否则原子新建并关联。
+			existing, e := s.knowledges.GetByBankAndName(ctx, bankID, knowledgeName)
+			if e == nil {
+				id := existing.KnowledgeID
+				knowledgeID = &id
+			} else if repo.IsNotFound(e) {
+				nextSort, sortErr := s.knowledges.NextSort(ctx, bankID)
+				if sortErr != nil {
+					return WrapBizError("计算知识点排序号失败", sortErr)
+				}
+				newK := &model.Knowledge{
+					KnowledgeID:   uuid.NewString(),
+					BankID:        bankID,
+					KnowledgeName: knowledgeName,
+					KnowledgeSort: nextSort,
+				}
+				if createErr := s.knowledges.Create(ctx, newK); createErr != nil {
+					return WrapBizError("自动创建知识点失败", createErr)
+				}
+				id := newK.KnowledgeID
+				knowledgeID = &id
+			} else {
+				return WrapBizError("查询知识点失败", e)
 			}
 		}
 		if imageFileID != nil {
