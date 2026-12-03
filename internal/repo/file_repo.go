@@ -53,3 +53,25 @@ func (r *FileRepo) Create(ctx context.Context, file *model.File) error {
 	}
 	return r.DB(ctx).Create(file).Error
 }
+
+// MapPathsByIDs 批量查询文件 ID 到访问路径的映射，用于试题列表高效回填题图路径。
+func (r *FileRepo) MapPathsByIDs(ctx context.Context, fileIDs []string) (map[string]string, error) {
+	result := make(map[string]string)
+	if len(fileIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		FileID   string `gorm:"column:file_id"`
+		FilePath string `gorm:"column:file_path"`
+	}
+	if err := r.DB(ctx).Model(&model.File{}).
+		Select("file_id, file_path").
+		Where("file_id IN ?", fileIDs).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.FileID] = row.FilePath
+	}
+	return result, nil
+}

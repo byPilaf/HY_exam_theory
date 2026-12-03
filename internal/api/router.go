@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net/http"
 	"time"
 
 	"exam-theory/internal/auth"
@@ -23,6 +24,7 @@ type RouterDeps struct {
 	UserRegisterService *service.UserRegisterService // 自助注册与审批业务服务
 	DeptService         *service.DeptService         // 部门树管理业务服务
 	FileService         *service.FileService         // 文件上传业务服务
+	TheoryBankService   *service.TheoryBankService   // 题库/知识点/试题与导入业务服务
 }
 
 // NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
@@ -42,6 +44,12 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 	// 静态上传目录（题图等）
 	r.Static(deps.Config.File.PublicPrefix, deps.Config.File.StorageDir)
 
+	// 轻量级接口联调原型页（零构建单文件静态页）
+	r.StaticFile("/debug", "static/debug/index.html")
+	r.GET("/debug/", func(c *gin.Context) {
+		c.Redirect(http.StatusMovedPermanently, "/debug")
+	})
+
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
 		OK(c, gin.H{"status": "ok", "mode": deps.Config.Mode})
@@ -58,6 +66,7 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 	registerHandler := NewUserRegisterHandler(deps.UserRegisterService)
 	deptHandler := NewDeptHandler(deps.DeptService)
 	fileHandler := NewFileHandler(deps.FileService)
+	theoryBankHandler := NewTheoryBankHandler(deps.TheoryBankService)
 
 	// 公开认证接口（独立模式登录、自助注册与注册页部门树）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
@@ -105,6 +114,32 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 			adminRegister.POST("/approve", registerHandler.Approve)
 			adminRegister.POST("/reject", registerHandler.Reject)
 		}
+	}
+	if deps.TheoryBankService != nil {
+		adminTheory := admin.Group("/theory")
+		adminTheory.POST("/meta", theoryBankHandler.Meta)
+
+		adminBank := adminTheory.Group("/bank")
+		adminBank.POST("/add", theoryBankHandler.BankAdd)
+		adminBank.POST("/edit", theoryBankHandler.BankEdit)
+		adminBank.POST("/del", theoryBankHandler.BankDel)
+		adminBank.POST("/list", theoryBankHandler.BankList)
+		adminBank.POST("/info", theoryBankHandler.BankInfo)
+		adminBank.POST("/import", theoryBankHandler.BankImport)
+		adminBank.GET("/import/template", theoryBankHandler.BankImportTemplate)
+
+		adminKnowledge := adminTheory.Group("/knowledge")
+		adminKnowledge.POST("/add", theoryBankHandler.KnowledgeAdd)
+		adminKnowledge.POST("/edit", theoryBankHandler.KnowledgeEdit)
+		adminKnowledge.POST("/del", theoryBankHandler.KnowledgeDel)
+		adminKnowledge.POST("/list", theoryBankHandler.KnowledgeList)
+
+		adminQuestion := adminTheory.Group("/question")
+		adminQuestion.POST("/add", theoryBankHandler.QuestionAdd)
+		adminQuestion.POST("/edit", theoryBankHandler.QuestionEdit)
+		adminQuestion.POST("/del", theoryBankHandler.QuestionDel)
+		adminQuestion.POST("/list", theoryBankHandler.QuestionList)
+		adminQuestion.POST("/info", theoryBankHandler.QuestionInfo)
 	}
 
 	// 学员端路由分组（任意已登录用户）：后续在此挂载扫码直考 resolve、开考/答题/交卷、理论练习

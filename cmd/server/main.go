@@ -55,6 +55,9 @@ func main() {
 	userRepo := repo.NewUserRepo(gormDB)
 	userRegisterRepo := repo.NewUserRegisterRepo(gormDB)
 	fileRepo := repo.NewFileRepo(gormDB)
+	bankRepo := repo.NewBankRepo(gormDB)
+	knowledgeRepo := repo.NewKnowledgeRepo(gormDB)
+	questionRepo := repo.NewQuestionRepo(gormDB)
 	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
 
 	var authenticator port.Authenticator = localJWT
@@ -66,6 +69,7 @@ func main() {
 	userService := service.NewUserService(txManager, userRepo, deptRepo)
 	userRegisterService := service.NewUserRegisterService(txManager, userRepo, userRegisterRepo, deptRepo)
 	fileService := service.NewFileService(fileRepo, fileStore)
+	theoryBankService := service.NewTheoryBankService(txManager, bankRepo, knowledgeRepo, questionRepo, fileRepo, fileService)
 
 	if cfg.Mode == config.ModeStandalone {
 		created, err := userRepo.EnsureInitAdmin(
@@ -91,6 +95,7 @@ func main() {
 		UserRegisterService: userRegisterService,
 		DeptService:         deptService,
 		FileService:         fileService,
+		TheoryBankService:   theoryBankService,
 	})
 
 	srv := &http.Server{

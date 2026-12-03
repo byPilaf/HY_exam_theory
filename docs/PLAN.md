@@ -42,20 +42,20 @@
 
 ---
 
-## Phase 2：题库、知识点与试题管理（含 Excel 导入）
+## Phase 2：题库、知识点与试题管理（含 Excel 导入，已完成 ✅）
 
 **目标**：完成理论考核的内容资产管理，接口风格贴近原项目。
 
-- [ ] **元数据**：`POST /api/admin/theory/meta`（题型、评定制、组卷模式、答卷状态等字典）
-- [ ] **题库管理**：`POST /api/admin/theory/bank/add|edit|del|list|info`
+- [x] **元数据**：`POST /api/admin/theory/meta`（题型、评定制、组卷模式、答卷状态等字典）
+- [x] **题库管理**：`POST /api/admin/theory/bank/add|edit|del|list|info`
   - 同名校验（软删过滤）；被试卷引用时禁止删除；列表/详情返回题量与试卷数统计
-- [ ] **知识点管理**：`POST /api/admin/theory/knowledge/add|edit|del|list`
+- [x] **知识点管理**：`POST /api/admin/theory/knowledge/add|edit|del|list`
   - 同题库内名称唯一；被随机卷规则引用时禁止删除；删除时清理试题 `knowledge_id`
-- [ ] **试题管理**：`POST /api/admin/theory/question/add|edit|del|list|info`
+- [x] **试题管理**：`POST /api/admin/theory/question/add|edit|del|list|info`
   - 复用 `pkg/theory.NormalizeQuestion` 校验；关联题图 `image_path` 展示；被固定卷引用时禁止删除
-- [ ] **题库 Excel 批量导入**：`POST /api/admin/theory/bank/import`
+- [x] **题库 Excel 批量导入**：`POST /api/admin/theory/bank/import`（及模板下载 `GET /api/admin/theory/bank/import/template`）
   - 参考原项目 `logic/theory_import.go`：支持自动建题库或导入已有题库、自动建知识点、提取单元格嵌入图片并去重落盘、任意行报错整份回滚并返回逐行原因
-- [ ] **验收标准**：手工录入与 Excel 批量导入 4 种题型均正常，删除引用保护生效。
+- [x] **验收标准**：手工录入与 Excel 批量导入 4 种题型均正常，删除引用保护生效。
 
 ---
 

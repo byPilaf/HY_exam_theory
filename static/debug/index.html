@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>exam-theory · 理论考核联调原型台</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --border: #e5e9f2;
+    --border-strong: #d0d7e5;
+    --text: #0f172a;
+    --text-sub: #475569;
+    --text-muted: #94a3b8;
+    --primary: #2563eb;
+    --primary-hover: #1d4ed8;
+    --primary-soft: #eff6ff;
+    --success: #059669;
+    --success-soft: #ecfdf5;
+    --warn: #d97706;
+    --warn-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 1px 3px rgba(15, 23, 42, .05), 0 4px 14px rgba(15, 23, 42, .04);
+    --shadow-lg: 0 14px 40px rgba(15, 23, 42, .14);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: var(--primary); text-decoration: none; }
+
+  /* 顶部栏 */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    height: 60px; padding: 0 24px;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; letter-spacing: -.2px; }
+  .brand-dot {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 800;
+    box-shadow: 0 4px 10px rgba(37,99,235,.28);
+  }
+  .brand-sub { font-size: 11px; font-weight: 500; color: var(--text-muted); padding: 2px 7px; border-radius: 99px; background: #f1f5f9; }
+  .nav { display: flex; gap: 6px; }
+  .nav-btn {
+    border: none; background: transparent; padding: 8px 14px; border-radius: 9px;
+    color: var(--text-sub); font-weight: 500; transition: .15s;
+  }
+  .nav-btn:hover { background: #f1f5f9; color: var(--text); }
+  .nav-btn.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  .user-bar { display: flex; align-items: center; gap: 10px; }
+  .user-pill {
+    display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 7px;
+    background: #f8fafc; border: 1px solid var(--border); border-radius: 99px; font-size: 13px;
+  }
+  .avatar {
+    width: 24px; height: 24px; border-radius: 50%; background: var(--primary); color: #fff;
+    display: grid; place-items: center; font-size: 12px; font-weight: 600;
+  }
+
+  /* 通用按钮与表单 */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 7px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+    background: #fff; color: var(--text); font-size: 13px; font-weight: 500; transition: .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: #f8fafc; border-color: #94a3b8; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn-soft { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+  .btn-soft:hover { background: #dbeafe; }
+  .btn-danger { background: var(--danger-soft); border-color: transparent; color: var(--danger); }
+  .btn-danger:hover { background: #fee2e2; }
+  .btn-success { background: var(--success-soft); border-color: transparent; color: var(--success); }
+  .btn-success:hover { background: #d1fae5; }
+  .btn-sm { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+
+  .input, .select, .textarea {
+    width: 100%; padding: 8px 11px; border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm); background: #fff; font-size: 13px; outline: none; transition: .15s;
+  }
+  .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .textarea { resize: vertical; min-height: 76px; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-sub); margin-bottom: 5px; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row-wrap { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* 徽章 */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 600;
+  }
+  .b-blue { background: #eff6ff; color: #1d4ed8; }
+  .b-indigo { background: #eef2ff; color: #4338ca; }
+  .b-emerald { background: #ecfdf5; color: #047857; }
+  .b-amber { background: #fffbeb; color: #b45309; }
+  .b-rose { background: #fff1f2; color: #be123c; }
+  .b-slate { background: #f1f5f9; color: #475569; }
+
+  /* 布局 */
+  .container { max-width: 1420px; margin: 20px auto 80px; padding: 0 20px; }
+  .split { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (max-width: 960px) { .split { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+  }
+  .card-hd {
+    padding: 14px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .card-title { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .card-bd { padding: 16px; }
+
+  /* 登录页 */
+  .auth-wrap { min-height: calc(100vh - 60px); display: grid; place-items: center; padding: 24px; }
+  .auth-card { width: 100%; max-width: 420px; padding: 28px; }
+  .auth-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; background: #f1f5f9; border-radius: 10px; margin-bottom: 18px; }
+  .auth-tab { border: none; background: transparent; padding: 8px; border-radius: 7px; font-weight: 600; color: var(--text-sub); }
+  .auth-tab.active { background: #fff; color: var(--primary); box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+
+  /* 左侧列表项 */
+  .side-list { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 260px); overflow-y: auto; padding-right: 2px; }
+  .bank-item {
+    padding: 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+    transition: .15s; background: #fff;
+  }
+  .bank-item:hover { border-color: #93c5fd; background: #fafcff; }
+  .bank-item.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 2px rgba(37,99,235,.1); }
+  .bank-item-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 6px; }
+  .bank-item-meta { font-size: 12px; color: var(--text-sub); display: flex; gap: 10px; }
+
+  /* 知识点芯片 */
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+    border-radius: 99px; border: 1px solid var(--border); background: #fff;
+    font-size: 12px; color: var(--text-sub); cursor: pointer; transition: .15s;
+  }
+  .chip:hover { border-color: var(--primary); color: var(--primary); }
+  .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chip-x { font-size: 13px; opacity: .7; padding: 0 2px; }
+  .chip-x:hover { opacity: 1; }
+
+  /* 试题卡片 */
+  .q-card {
+    padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px;
+    background: #fff; margin-bottom: 10px; transition: .15s;
+  }
+  .q-card:hover { border-color: var(--border-strong); }
+  .q-stem { font-size: 14px; font-weight: 500; margin: 8px 0; white-space: pre-wrap; word-break: break-word; }
+  .q-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; margin: 8px 0; }
+  .q-opt { padding: 6px 10px; border-radius: 7px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 13px; }
+  .q-opt.correct { background: var(--success-soft); border-color: #a7f3d0; color: #065f46; font-weight: 500; }
+  .q-img { max-height: 150px; max-width: 100%; border-radius: 8px; border: 1px solid var(--border); margin: 6px 0; display: block; }
+  .q-foot { font-size: 12px; color: var(--text-sub); margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { font-size: 12px; font-weight: 600; color: var(--text-sub); background: #f8fafc; white-space: nowrap; }
+  tr:hover td { background: #fafcff; }
+
+  /* 部门树 */
+  .dept-node {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 8px; border-radius: 7px; cursor: pointer; font-size: 13px;
+  }
+  .dept-node:hover { background: #f1f5f9; }
+  .dept-node.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+
+  /* 弹窗 */
+  .modal-mask {
+    position: fixed; inset: 0; z-index: 50; background: rgba(15, 23, 42, .45);
+    display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .modal-mask.show { display: flex; }
+  .modal {
+    width: 100%; max-width: 640px; max-height: 90vh; overflow-y: auto;
+    background: #fff; border-radius: 14px; box-shadow: var(--shadow-lg);
+  }
+  .modal-hd { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 15px; }
+  .modal-bd { padding: 18px 20px; }
+  .modal-ft { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: #fafbfd; border-radius: 0 0 14px 14px; }
+
+  /* Toast 提示 */
+  .toast-box { position: fixed; top: 72px; right: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    padding: 10px 14px; border-radius: 9px; color: #fff; font-size: 13px; font-weight: 500;
+    box-shadow: var(--shadow-lg); max-width: 380px; animation: fadeIn .18s ease;
+  }
+  .toast.ok { background: #0f766e; }
+  .toast.err { background: #dc2626; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+  /* 底部 API 日志监视器 */
+  .drawer-toggle {
+    position: fixed; right: 20px; bottom: 18px; z-index: 40;
+    padding: 9px 15px; border-radius: 99px; border: 1px solid var(--border-strong);
+    background: #0f172a; color: #fff; font-size: 12px; font-weight: 600;
+    box-shadow: var(--shadow-lg); display: flex; align-items: center; gap: 8px;
+  }
+  .drawer {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 340px; z-index: 45;
+    background: #0f172a; color: #e2e8f0; border-top: 1px solid #334155;
+    display: none; flex-direction: column;
+  }
+  .drawer.show { display: flex; }
+  .drawer-hd { padding: 10px 18px; border-bottom: 1px solid #1e293b; display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 600; }
+  .drawer-bd { flex: 1; overflow-y: auto; padding: 10px 18px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+  .log-item { border: 1px solid #1e293b; border-radius: 8px; margin-bottom: 8px; overflow: hidden; }
+  .log-head { padding: 7px 12px; background: #1e293b; display: flex; justify-content: space-between; gap: 10px; cursor: pointer; }
+  .log-body { padding: 10px 12px; background: #0b1120; display: none; white-space: pre-wrap; word-break: break-all; }
+  .log-item.open .log-body { display: block; }
+
+  .empty { text-align: center; padding: 36px 16px; color: var(--text-muted); font-size: 13px; }
+  .muted { color: var(--text-muted); font-size: 12px; }
+  .hidden { display: none !important; }
+
+  /* 手机 H5 响应式适配 */
+  @media (max-width: 768px) {
+    .topbar {
+      height: auto; padding: 10px 12px; flex-wrap: wrap; gap: 8px;
+    }
+    .brand { font-size: 15px; }
+    .brand-sub, #healthBadge { display: none; }
+    .user-bar { margin-left: auto; gap: 6px; }
+    .user-pill { padding: 3px 8px 3px 5px; font-size: 12px; }
+    #userRoleText { display: none; }
+    .nav {
+      order: 3; width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      padding-top: 6px; border-top: 1px solid var(--border); scrollbar-width: none;
+    }
+    .nav::-webkit-scrollbar { display: none; }
+    .nav-btn { flex: 0 0 auto; padding: 7px 12px; font-size: 13px; }
+
+    .container { margin: 12px auto calc(84px + env(safe-area-inset-bottom)); padding: 0 12px; }
+    .auth-wrap { padding: 14px; min-height: calc(100vh - 54px); }
+    .auth-card { padding: 20px 16px; }
+    .card-hd { padding: 12px; flex-wrap: wrap; }
+    .card-bd { padding: 12px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .side-list { max-height: 240px; }
+
+    /* 防止 iOS 聚焦输入框时自动放大页面 */
+    .input, .select, .textarea { font-size: 16px; padding: 9px 11px; }
+    .btn { min-height: 36px; }
+    .btn-sm { min-height: 30px; }
+
+    #qFilterType, #qFilterKeyword, #userKeyword, #userRoleFilter, #newKnowledgeName {
+      width: 100% !important; flex: 1 1 140px;
+    }
+    .q-opts { grid-template-columns: 1fr; }
+    .q-card { padding: 12px; }
+
+    /* 弹窗改为底部全宽抽屉 */
+    .modal-mask { padding: 0; align-items: flex-end; }
+    .modal {
+      max-width: 100% !important; max-height: 88vh;
+      border-radius: 16px 16px 0 0;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .modal-hd { padding: 14px 16px; }
+    .modal-bd { padding: 14px 16px; }
+    .modal-ft { padding: 10px 16px; border-radius: 0; }
+
+    .toast-box { top: 12px; left: 12px; right: 12px; }
+    .toast { max-width: 100%; }
+    .drawer-toggle { right: 12px; bottom: calc(14px + env(safe-area-inset-bottom)); }
+    .drawer { height: 62vh; padding-bottom: env(safe-area-inset-bottom); }
+  }
+</style>
+</head>
+<body>
+
+<!-- 顶部导航 -->
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-dot">ET</div>
+    <span>exam-theory</span>
+    <span class="brand-sub">联调原型台</span>
+  </div>
+  <nav id="mainNav" class="nav hidden">
+    <button class="nav-btn active" data-tab="theory" onclick="switchTab('theory')">题库与试题</button>
+    <button class="nav-btn" data-tab="users" onclick="switchTab('users')">人员与部门</button>
+    <button class="nav-btn" data-tab="register" onclick="switchTab('register')">注册审批</button>
+  </nav>
+  <div class="user-bar">
+    <span id="healthBadge" class="badge b-slate">检测服务中...</span>
+    <div id="userInfoBar" class="user-pill hidden">
+      <div id="userAvatar" class="avatar">A</div>
+      <span id="userNameText">管理员</span>
+      <span id="userRoleText" class="badge b-blue">admin</span>
+    </div>
+    <button id="logoutBtn" class="btn btn-sm hidden" onclick="logout()">退出</button>
+  </div>
+</header>
+
+<!-- Toast 容器 -->
+<div id="toastBox" class="toast-box"></div>
+
+<!-- 未登录：登录/自助注册视图 -->
+<main id="authView" class="auth-wrap">
+  <div class="card auth-card">
+    <div style="text-align:center;margin-bottom:18px;">
+      <div style="font-size:19px;font-weight:800;margin-bottom:4px;">理论考核系统联调入口</div>
+      <div class="muted">直连当前 Go 后端 API · 自动管理 JWT 凭证</div>
+    </div>
+    <div class="auth-tabs">
+      <button id="tabLoginBtn" class="auth-tab active" onclick="switchAuthTab('login')">账号登录</button>
+      <button id="tabRegBtn" class="auth-tab" onclick="switchAuthTab('reg')">公开自助注册</button>
+    </div>
+
+    <form id="loginForm" onsubmit="doLogin(event)">
+      <div class="field">
+        <label>账号 / 身份证号</label>
+        <input id="loginAccount" class="input" value="admin" placeholder="请输入账号或证件号" required>
+      </div>
+      <div class="field">
+        <label>密码</label>
+        <input id="loginPassword" type="password" class="input" value="Pms123456" placeholder="请输入密码" required>
+      </div>
+      <button class="btn btn-primary" style="width:100%;padding:10px;" type="submit">登录进入工作台</button>
+      <div class="muted" style="margin-top:10px;text-align:center;">默认超管：admin / Pms123456（取决于配置文件）</div>
+    </form>
+
+    <form id="regForm" class="hidden" onsubmit="doRegister(event)">
+      <div class="grid-2">
+        <div class="field"><label>姓名 *</label><input id="regName" class="input" required placeholder="张三"></div>
+        <div class="field"><label>身份证号 / 证件号 *</label><input id="regIdNo" class="input" required placeholder="18位身份证号"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>登录账号（可留空）</label><input id="regAccount" class="input" placeholder="默认用证件号"></div>
+        <div class="field"><label>密码（可留空）</label><input id="regPassword" type="password" class="input" placeholder="默认证件后6位"></div>
+      </div>
+      <div class="field">
+        <label>所属部门（来自公开部门树）</label>
+        <select id="regDeptSelect" class="select"><option value="">-- 不选或暂未配置部门 --</option></select>
+      </div>
+      <button class="btn btn-primary" style="width:100%;padding:10px;" type="submit">提交注册申请</button>
+    </form>
+  </div>
+</main>
+
+<!-- 已登录：主工作台 -->
+<main id="appView" class="container hidden">
+
+  <!-- TAB 1: 题库与试题 -->
+  <section id="pane-theory">
+    <div class="split">
+      <!-- 左侧题库列表 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">题库列表</div>
+          <div class="row" style="gap:6px;">
+            <button class="btn btn-soft btn-sm" onclick="openImportModal(false)">导入新建</button>
+            <button class="btn btn-primary btn-sm" onclick="openBankModal()">+ 新建</button>
+          </div>
+        </div>
+        <div class="card-bd">
+          <div class="row" style="margin-bottom:12px;">
+            <input id="bankKeyword" class="input" placeholder="搜索题库名称..." onkeydown="if(event.key==='Enter')loadBanks()">
+            <button class="btn btn-sm" onclick="loadBanks()">查</button>
+          </div>
+          <div id="bankList" class="side-list"><div class="empty">加载中...</div></div>
+        </div>
+      </div>
+
+      <!-- 右侧题库详情、知识点与试题 -->
+      <div id="bankDetailEmpty" class="card">
+        <div class="empty" style="padding:70px 20px;">请在左侧选择一个题库，或点击「+ 新建」/「导入新建」创建题库。</div>
+      </div>
+
+      <div id="bankDetailPane" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+        <!-- 题库概览与知识点 -->
+        <div class="card">
+          <div class="card-hd">
+            <div>
+              <div class="card-title">
+                <span id="curBankName">题库名称</span>
+                <span id="curBankCountBadge" class="badge b-blue">0 题</span>
+                <span id="curBankPaperBadge" class="badge b-slate">0 试卷</span>
+              </div>
+              <div id="curBankDetail" class="muted" style="margin-top:2px;"></div>
+            </div>
+            <div class="row-wrap">
+              <button class="btn btn-sm" onclick="openBankModal(state.curBank)">编辑题库</button>
+              <button class="btn btn-soft btn-sm" onclick="openImportModal(true)">Excel 导入到此题库</button>
+              <button class="btn btn-primary btn-sm" onclick="openQuestionModal()">+ 新增试题</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteCurrentBank()">删除题库</button>
+            </div>
+          </div>
+          <div class="card-bd" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="bankStatsRow" class="row-wrap"></div>
+            <div>
+              <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+                <span class="muted" style="font-weight:600;">知识点筛选（点击切换）</span>
+                <div class="row" style="gap:6px;">
+                  <input id="newKnowledgeName" class="input" style="width:170px;padding:4px 9px;" placeholder="新知识点名称" onkeydown="if(event.key==='Enter')addKnowledge()">
+                  <button class="btn btn-sm" onclick="addKnowledge()">+ 添加</button>
+                </div>
+              </div>
+              <div id="knowledgeChips" class="row-wrap"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 试题列表 -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="row-wrap" style="flex:1;">
+              <select id="qFilterType" class="select" style="width:120px;" onchange="loadQuestions(1)">
+                <option value="0">全部题型</option>
+                <option value="1">判断题</option>
+                <option value="2">单选题</option>
+                <option value="3">多选题</option>
+                <option value="4">填空题</option>
+              </select>
+              <input id="qFilterKeyword" class="input" style="width:240px;" placeholder="搜索题干或解析..." onkeydown="if(event.key==='Enter')loadQuestions(1)">
+              <button class="btn btn-sm" onclick="loadQuestions(1)">筛选</button>
+            </div>
+            <div id="qPagerInfo" class="muted">共 0 题</div>
+          </div>
+          <div class="card-bd">
+            <div id="questionList"><div class="empty">暂无试题</div></div>
+            <div id="qPager" class="row" style="justify-content:flex-end;margin-top:12px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: 人员与部门 -->
+  <section id="pane-users" class="hidden">
+    <div class="split">
+      <!-- 左侧部门树 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">部门树</div>
+          <button class="btn btn-primary btn-sm" onclick="openDeptModal('')">+ 根部门</button>
+        </div>
+        <div class="card-bd">
+          <div class="dept-node active" id="deptAllNode" onclick="selectDept('')">
+            <span>全部人员</span>
+          </div>
+          <div id="deptTreeBox" style="margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <!-- 右侧人员表 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="row-wrap">
+            <input id="userKeyword" class="input" style="width:220px;" placeholder="姓名 / 账号 / 证件号" onkeydown="if(event.key==='Enter')loadUsers(1)">
+            <select id="userRoleFilter" class="select" style="width:120px;" onchange="loadUsers(1)">
+              <option value="">全部角色</option>
+              <option value="admin">管理员</option>
+              <option value="manager">考务教员</option>
+              <option value="examinee">考生</option>
+            </select>
+            <button class="btn btn-sm" onclick="loadUsers(1)">查询</button>
+          </div>
+          <div class="row-wrap">
+            <button class="btn btn-soft btn-sm" onclick="openUserImportModal()">Excel 导入</button>
+            <button class="btn btn-primary btn-sm" onclick="openUserModal()">+ 新增人员</button>
+          </div>
+        </div>
+        <div class="card-bd">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>姓名</th><th>账号</th><th>证件号</th><th>部门</th><th>角色</th><th>状态</th><th>操作</th></tr>
+              </thead>
+              <tbody id="userTableBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+            </table>
+          </div>
+          <div id="userPager" class="row" style="justify-content:flex-end;margin-top:12px;"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: 注册审批 -->
+  <section id="pane-register" class="hidden">
+    <div class="card">
+      <div class="card-hd">
+        <div class="card-title">公开自助注册审批</div>
+        <div class="row">
+          <select id="regStatusFilter" class="select" style="width:130px;" onchange="loadRegisters()">
+            <option value="0">待审核</option>
+            <option value="1">已通过</option>
+            <option value="2">已驳回</option>
+            <option value="-1">全部状态</option>
+          </select>
+          <button class="btn btn-sm" onclick="loadRegisters()">刷新</button>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>姓名</th><th>证件号</th><th>申请账号</th><th>部门</th><th>状态</th><th>申请时间</th><th>操作</th></tr>
+            </thead>
+            <tbody id="regTableBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- 弹窗：新建/编辑题库 -->
+<div id="bankModal" class="modal-mask">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-hd"><span id="bankModalTitle">新建题库</span><button class="btn btn-sm" onclick="closeModal('bankModal')">✕</button></div>
+    <form onsubmit="saveBank(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="bmId">
+        <div class="field"><label>题库名称 *</label><input id="bmName" class="input" required maxlength="50" placeholder="如：2026安全理论题库"></div>
+        <div class="field"><label>题库说明</label><textarea id="bmDetail" class="textarea" maxlength="500" placeholder="选填"></textarea></div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('bankModal')">取消</button>
+        <button type="submit" class="btn btn-primary">保存</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：新增/编辑试题 -->
+<div id="questionModal" class="modal-mask">
+  <div class="modal">
+    <div class="modal-hd"><span id="qModalTitle">新增试题</span><button class="btn btn-sm" onclick="closeModal('questionModal')">✕</button></div>
+    <form onsubmit="saveQuestion(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="qmId">
+        <div class="grid-2">
+          <div class="field">
+            <label>题型 *</label>
+            <select id="qmType" class="select" onchange="renderQModalFields()">
+              <option value="1">判断题</option>
+              <option value="2" selected>单选题</option>
+              <option value="3">多选题</option>
+              <option value="4">填空题</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>默认分值 *</label>
+            <input id="qmScore" type="number" step="0.5" min="0.01" class="input" value="2" required>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>所属知识点</label>
+            <select id="qmKnowledge" class="select"><option value="">未分类</option></select>
+          </div>
+          <div class="field">
+            <label>题目配图（可选，调用 /api/upload_file）</label>
+            <div class="row">
+              <input type="file" id="qmFileInput" accept=".png,.jpg,.jpeg,.gif,.bmp" class="input" style="padding:5px;" onchange="uploadQuestionImage()">
+              <button type="button" class="btn btn-sm" onclick="clearQuestionImage()">清除</button>
+            </div>
+            <input type="hidden" id="qmImageFileId">
+            <img id="qmImagePreview" class="q-img hidden" alt="配图预览">
+          </div>
+        </div>
+        <div class="field">
+          <label>题干 * <span id="qmStemHint" class="muted"></span></label>
+          <textarea id="qmStem" class="textarea" required placeholder="请输入题干内容"></textarea>
+        </div>
+
+        <!-- 动态选项区（单选/多选） -->
+        <div id="qmOptionsArea" class="field">
+          <label>选项（从 A 开始连续填写，最多 4 项）</label>
+          <div class="grid-2">
+            <input id="qmOptA" class="input" placeholder="选项 A 内容">
+            <input id="qmOptB" class="input" placeholder="选项 B 内容">
+            <input id="qmOptC" class="input" placeholder="选项 C 内容（可选）">
+            <input id="qmOptD" class="input" placeholder="选项 D 内容（可选）">
+          </div>
+        </div>
+
+        <!-- 动态答案区 -->
+        <div id="qmAnswerArea" class="field"></div>
+
+        <div class="field">
+          <label>题目解析（选填）</label>
+          <textarea id="qmAnalysis" class="textarea" placeholder="请输入解析说明"></textarea>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('questionModal')">取消</button>
+        <button type="submit" class="btn btn-primary">保存试题</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：题库 Excel 导入 -->
+<div id="importModal" class="modal-mask">
+  <div class="modal">
+    <div class="modal-hd"><span id="imTitle">Excel 批量导入试题</span><button class="btn btn-sm" onclick="closeModal('importModal')">✕</button></div>
+    <form onsubmit="submitBankImport(event)">
+      <div class="modal-bd">
+        <div class="row" style="justify-content:space-between;margin-bottom:14px;padding:10px 12px;background:#f8fafc;border-radius:8px;">
+          <span class="muted">请使用标准 .xlsx 模板（支持判断/单选/多选/填空与嵌入图片）</span>
+          <a id="downloadBankTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/bank/import/template" target="_blank">下载题库导入模板</a>
+        </div>
+        <div id="imNewBankFields">
+          <div class="field"><label>新建题库名称 *</label><input id="imBankName" class="input" placeholder="请输入新题库名称"></div>
+          <div class="field"><label>题库说明</label><input id="imBankDetail" class="input" placeholder="选填"></div>
+        </div>
+        <div id="imTargetHint" class="hidden" style="margin-bottom:12px;">
+          将追加导入到题库：<strong id="imTargetBankName"></strong>
+        </div>
+        <div class="field"><label>选择 .xlsx 文件 *</label><input id="imFile" type="file" accept=".xlsx" class="input" required></div>
+        <div id="imResultBox" class="hidden" style="margin-top:12px;"></div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('importModal')">关闭</button>
+        <button type="submit" class="btn btn-primary">开始导入</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：新增部门 -->
+<div id="deptModal" class="modal-mask">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-hd"><span>新增部门</span><button class="btn btn-sm" onclick="closeModal('deptModal')">✕</button></div>
+    <form onsubmit="saveDept(event)">
+      <div class="modal-bd">
+        <input type="hidden" id="dmParentId">
+        <div class="field"><label>上级部门</label><input id="dmParentName" class="input" disabled></div>
+        <div class="field"><label>部门名称 *</label><input id="dmName" class="input" required placeholder="如：一大队"></div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('deptModal')">取消</button>
+        <button type="submit" class="btn btn-primary">创建</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：新增人员 -->
+<div id="userModal" class="modal-mask">
+  <div class="modal" style="max-width:500px;">
+    <div class="modal-hd"><span>新增人员</span><button class="btn btn-sm" onclick="closeModal('userModal')">✕</button></div>
+    <form onsubmit="saveUser(event)">
+      <div class="modal-bd">
+        <div class="grid-2">
+          <div class="field"><label>姓名 *</label><input id="umName" class="input" required></div>
+          <div class="field"><label>身份证号 / 证件号</label><input id="umIdNo" class="input" placeholder="与账号至少填一项"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>登录账号</label><input id="umAccount" class="input" placeholder="留空默认用证件号"></div>
+          <div class="field"><label>初始密码</label><input id="umPassword" class="input" placeholder="留空默认证件后6位"></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>所属部门</label><select id="umDeptId" class="select"><option value="">不选</option></select></div>
+          <div class="field">
+            <label>角色</label>
+            <select id="umRole" class="select">
+              <option value="examinee">考生</option>
+              <option value="manager">考务教员</option>
+              <option value="admin">管理员</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('userModal')">取消</button>
+        <button type="submit" class="btn btn-primary">创建</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：人员 Excel 导入 -->
+<div id="userImportModal" class="modal-mask">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-hd"><span>人员 Excel 批量导入</span><button class="btn btn-sm" onclick="closeModal('userImportModal')">✕</button></div>
+    <form onsubmit="submitUserImport(event)">
+      <div class="modal-bd">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+          <span class="muted">模板会自动附带当前系统部门树参考</span>
+          <a id="downloadUserTplLink" class="btn btn-soft btn-sm" href="/api/admin/user/import/template" target="_blank">下载人员模板</a>
+        </div>
+        <div class="field"><label>选择 .xlsx 文件 *</label><input id="uimFile" type="file" accept=".xlsx" class="input" required></div>
+        <div id="uimResultBox" class="hidden" style="margin-top:12px;"></div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('userImportModal')">关闭</button>
+        <button type="submit" class="btn btn-primary">导入</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 底部 API 监视器 -->
+<button class="drawer-toggle" onclick="toggleDrawer()">
+  <span>API 日志</span>
+  <span id="logCount" class="badge b-blue">0</span>
+</button>
+<div id="logDrawer" class="drawer">
+  <div class="drawer-hd">
+    <span>实时 API 请求监视器（点击条目展开请求与响应 JSON）</span>
+    <div class="row">
+      <button class="btn btn-sm" style="background:#1e293b;color:#e2e8f0;border-color:#334155;" onclick="clearLogs()">清空</button>
+      <button class="btn btn-sm" style="background:#1e293b;color:#e2e8f0;border-color:#334155;" onclick="toggleDrawer()">收起</button>
+    </div>
+  </div>
+  <div id="logBody" class="drawer-bd"><div class="muted">暂无请求记录</div></div>
+</div>
+
+<script>
+const state = {
+  token: localStorage.getItem('et_token') || '',
+  user: null,
+  banks: [],
+  curBank: null,
+  knowledges: [],
+  curKnowledgeId: '', // '' 全部, '00000000-0000-0000-0000-000000000000' 未分类, 或具体 UUID
+  qPage: 1,
+  importToCurrent: false,
+  deptTree: [],
+  flatDepts: [],
+  curDeptId: '',
+  uPage: 1,
+  logs: [],
+};
+
+const TYPE_META = {
+  1: { name: '判断题', cls: 'b-emerald' },
+  2: { name: '单选题', cls: 'b-blue' },
+  3: { name: '多选题', cls: 'b-indigo' },
+  4: { name: '填空题', cls: 'b-amber' },
+};
+const UNCLASSIFIED_UUID = '00000000-0000-0000-0000-000000000000';
+
+// ---------- 通用请求封装 + API 日志 ----------
+async function api(path, body = {}, isForm = false, method = 'POST') {
+  const t0 = performance.now();
+  const headers = {};
+  if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+  let fetchBody;
+  if (method !== 'GET') {
+    if (isForm) {
+      fetchBody = body;
+    } else {
+      headers['Content-Type'] = 'application/json';
+      fetchBody = JSON.stringify(body || {});
+    }
+  }
+  let res, data;
+  try {
+    res = await fetch(path, { method, headers, body: fetchBody });
+    data = await res.json();
+  } catch (e) {
+    pushLog(method, path, isForm ? '[FormData]' : body, { network_error: String(e) }, 0, performance.now() - t0);
+    toast('网络请求失败：' + e.message, true);
+    throw e;
+  }
+  pushLog(method, path, isForm ? '[FormData]' : body, data, res.status, performance.now() - t0);
+  if (data && data.code === -2) {
+    toast(data.message || '登录已过期，请重新登录', true);
+    logout();
+    throw new Error('unauthorized');
+  }
+  return data;
+}
+
+function pushLog(method, path, req, res, status, ms) {
+  state.logs.unshift({ time: new Date().toLocaleTimeString(), method, path, req, res, status, ms: Math.round(ms) });
+  if (state.logs.length > 50) state.logs.pop();
+  document.getElementById('logCount').textContent = state.logs.length;
+  renderLogs();
+}
+
+function renderLogs() {
+  const box = document.getElementById('logBody');
+  if (!state.logs.length) { box.innerHTML = '<div class="muted">暂无请求记录</div>'; return; }
+  box.innerHTML = state.logs.map((l, idx) => {
+    const ok = l.res && (l.res.code === 1 || l.res.status === 'ok');
+    const tag = ok ? '<span style="color:#34d399;">OK</span>' : '<span style="color:#f87171;">ERR</span>';
+    return `<div class="log-item" id="log-${idx}">
+      <div class="log-head" onclick="document.getElementById('log-${idx}').classList.toggle('open')">
+        <span>${tag} <b>${l.method}</b> ${esc(l.path)}</span>
+        <span style="color:#94a3b8;">${l.ms}ms · ${l.time}</span>
+      </div>
+      <div class="log-body"><b>Request:</b>\n${esc(JSON.stringify(l.req, null, 2))}\n\n<b>Response:</b>\n${esc(JSON.stringify(l.res, null, 2))}</div>
+    </div>`;
+  }).join('');
+}
+function clearLogs() { state.logs = []; document.getElementById('logCount').textContent = '0'; renderLogs(); }
+function toggleDrawer() { document.getElementById('logDrawer').classList.toggle('show'); }
+
+function toast(msg, isErr = false) {
+  const el = document.createElement('div');
+  el.className = 'toast ' + (isErr ? 'err' : 'ok');
+  el.textContent = msg;
+  document.getElementById('toastBox').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+function openModal(id) { document.getElementById(id).classList.add('show'); }
+function closeModal(id) { document.getElementById(id).classList.remove('show'); }
+
+// ---------- 初始化与认证 ----------
+async function init() {
+  try {
+    const r = await fetch('/health').then(x => x.json());
+    const hb = document.getElementById('healthBadge');
+    hb.textContent = '服务在线 · ' + (r.data?.mode || 'ok');
+    hb.className = 'badge b-emerald';
+  } catch {
+    const hb = document.getElementById('healthBadge');
+    hb.textContent = '服务离线';
+    hb.className = 'badge b-rose';
+  }
+  loadPublicDeptTree();
+  if (state.token) {
+    try {
+      const me = await api('/api/auth/me', null, false, 'GET');
+      if (me.code === 1) {
+        enterApp(me.data);
+        return;
+      }
+    } catch {}
+  }
+  showAuth();
+}
+
+function showAuth() {
+  document.getElementById('authView').classList.remove('hidden');
+  document.getElementById('appView').classList.add('hidden');
+  document.getElementById('mainNav').classList.add('hidden');
+  document.getElementById('userInfoBar').classList.add('hidden');
+  document.getElementById('logoutBtn').classList.add('hidden');
+}
+
+function enterApp(user) {
+  state.user = user;
+  document.getElementById('authView').classList.add('hidden');
+  document.getElementById('appView').classList.remove('hidden');
+  document.getElementById('mainNav').classList.remove('hidden');
+  document.getElementById('userInfoBar').classList.remove('hidden');
+  document.getElementById('logoutBtn').classList.remove('hidden');
+  document.getElementById('userNameText').textContent = user.name || user.identity_no || '用户';
+  document.getElementById('userAvatar').textContent = (user.name || 'U').slice(0, 1).toUpperCase();
+  document.getElementById('userRoleText').textContent = (user.roles || []).join(',');
+  // 更新带 token 的模板下载链接
+  document.getElementById('downloadBankTplLink').href = '/api/admin/theory/bank/import/template?token=' + encodeURIComponent(state.token);
+  document.getElementById('downloadUserTplLink').href = '/api/admin/user/import/template?token=' + encodeURIComponent(state.token);
+  loadBanks();
+}
+
+function switchAuthTab(mode) {
+  document.getElementById('tabLoginBtn').classList.toggle('active', mode === 'login');
+  document.getElementById('tabRegBtn').classList.toggle('active', mode === 'reg');
+  document.getElementById('loginForm').classList.toggle('hidden', mode !== 'login');
+  document.getElementById('regForm').classList.toggle('hidden', mode !== 'reg');
+}
+
+async function doLogin(e) {
+  e.preventDefault();
+  const res = await api('/api/auth/login', {
+    account: document.getElementById('loginAccount').value.trim(),
+    password: document.getElementById('loginPassword').value,
+  });
+  if (res.code !== 1) return toast(res.message || '登录失败', true);
+  state.token = res.data.token;
+  localStorage.setItem('et_token', state.token);
+  toast('登录成功');
+  enterApp(res.data.user);
+}
+
+async function loadPublicDeptTree() {
+  try {
+    const res = await fetch('/api/auth/dept/tree', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }).then(r => r.json());
+    if (res.code === 1 && Array.isArray(res.data)) {
+      const flat = flattenDepts(res.data);
+      const sel = document.getElementById('regDeptSelect');
+      sel.innerHTML = '<option value="">-- 不选或手填 --</option>' + flat.map(d => `<option value="${esc(d.dept_id)}">${esc(d.dept_name_all)}</option>`).join('');
+    }
+  } catch {}
+}
+
+async function doRegister(e) {
+  e.preventDefault();
+  const res = await api('/api/auth/register', {
+    name: document.getElementById('regName').value.trim(),
+    identity_no: document.getElementById('regIdNo').value.trim(),
+    account: document.getElementById('regAccount').value.trim(),
+    password: document.getElementById('regPassword').value,
+    dept_id: document.getElementById('regDeptSelect').value,
+  });
+  if (res.code !== 1) return toast(res.message || '提交失败', true);
+  toast('注册申请已提交，请等待管理员审批');
+  e.target.reset();
+  switchAuthTab('login');
+}
+
+function logout() {
+  state.token = '';
+  state.user = null;
+  localStorage.removeItem('et_token');
+  showAuth();
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  ['theory', 'users', 'register'].forEach(id => {
+    document.getElementById('pane-' + id).classList.toggle('hidden', id !== tab);
+  });
+  if (tab === 'theory') loadBanks();
+  if (tab === 'users') { loadDeptTree(); loadUsers(1); }
+  if (tab === 'register') loadRegisters();
+}
+
+// ---------- 题库、知识点与试题 ----------
+async function loadBanks() {
+  const res = await api('/api/admin/theory/bank/list', {
+    keyword: document.getElementById('bankKeyword').value.trim(),
+    page: 1, page_size: 100,
+  });
+  if (res.code !== 1) return toast(res.message, true);
+  state.banks = res.data.list || [];
+  const box = document.getElementById('bankList');
+  if (!state.banks.length) {
+    box.innerHTML = '<div class="empty">暂无题库，点击上方「+ 新建」开始</div>';
+    document.getElementById('bankDetailPane').classList.add('hidden');
+    document.getElementById('bankDetailEmpty').classList.remove('hidden');
+    return;
+  }
+  box.innerHTML = state.banks.map(b => `
+    <div class="bank-item ${state.curBank?.bank_id === b.bank_id ? 'active' : ''}" onclick="selectBank('${b.bank_id}')">
+      <div class="bank-item-name">
+        <span>${esc(b.bank_name)}</span>
+        <span class="badge b-blue">${b.question_count} 题</span>
+      </div>
+      <div class="bank-item-meta">
+        <span>关联试卷 ${b.paper_count}</span>
+        <span>${esc((b.create_at || '').slice(0, 10))}</span>
+      </div>
+    </div>
+  `).join('');
+
+  if (state.curBank && state.banks.some(b => b.bank_id === state.curBank.bank_id)) {
+    selectBank(state.curBank.bank_id, false);
+  } else {
+    selectBank(state.banks[0].bank_id, false);
+  }
+}
+
+async function selectBank(bankID, reRenderList = true) {
+  const [infoRes, kRes] = await Promise.all([
+    api('/api/admin/theory/bank/info', { bank_id: bankID }),
+    api('/api/admin/theory/knowledge/list', { bank_id: bankID }),
+  ]);
+  if (infoRes.code !== 1) return toast(infoRes.message, true);
+  state.curBank = infoRes.data;
+  state.knowledges = kRes.code === 1 ? (kRes.data || []) : [];
+  state.curKnowledgeId = '';
+
+  document.getElementById('bankDetailEmpty').classList.add('hidden');
+  document.getElementById('bankDetailPane').classList.remove('hidden');
+  document.getElementById('curBankName').textContent = state.curBank.bank_name;
+  document.getElementById('curBankDetail').textContent = state.curBank.bank_detail || '暂无题库说明';
+  document.getElementById('curBankCountBadge').textContent = `${state.curBank.question_count} 题`;
+  document.getElementById('curBankPaperBadge').textContent = `${state.curBank.paper_count} 试卷`;
+
+  const stats = [];
+  (state.curBank.type_counts || []).forEach(t => stats.push(`<span class="badge ${(TYPE_META[t.question_type]||{}).cls||'b-slate'}">${esc(t.name)} ${t.count}</span>`));
+  (state.curBank.score_counts || []).forEach(s => stats.push(`<span class="badge b-slate">${esc(s.name)} × ${s.count}</span>`));
+  document.getElementById('bankStatsRow').innerHTML = stats.length ? stats.join('') : '<span class="muted">题库中暂无试题统计</span>';
+
+  if (reRenderList) {
+    document.querySelectorAll('.bank-item').forEach(el => {
+      el.classList.toggle('active', el.getAttribute('onclick').includes(bankID));
+    });
+  }
+  renderKnowledgeChips();
+  loadQuestions(1);
+}
+
+function renderKnowledgeChips() {
+  const chips = [
+    `<span class="chip ${state.curKnowledgeId === '' ? 'active' : ''}" onclick="filterKnowledge('')">全部知识点</span>`,
+    `<span class="chip ${state.curKnowledgeId === UNCLASSIFIED_UUID ? 'active' : ''}" onclick="filterKnowledge('${UNCLASSIFIED_UUID}')">未分类</span>`,
+  ];
+  state.knowledges.forEach(k => {
+    const act = state.curKnowledgeId === k.knowledge_id ? 'active' : '';
+    chips.push(`<span class="chip ${act}" onclick="filterKnowledge('${k.knowledge_id}')">
+      ${esc(k.knowledge_name)} (${k.question_count})
+      <span class="chip-x" title="删除知识点" onclick="event.stopPropagation();deleteKnowledge('${k.knowledge_id}','${esc(k.knowledge_name)}')">×</span>
+    </span>`);
+  });
+  document.getElementById('knowledgeChips').innerHTML = chips.join('');
+}
+
+function filterKnowledge(kid) {
+  state.curKnowledgeId = kid;
+  renderKnowledgeChips();
+  loadQuestions(1);
+}
+
+async function addKnowledge() {
+  const input = document.getElementById('newKnowledgeName');
+  const name = input.value.trim();
+  if (!name || !state.curBank) return;
+  const res = await api('/api/admin/theory/knowledge/add', { bank_id: state.curBank.bank_id, knowledge_name: name });
+  if (res.code !== 1) return toast(res.message, true);
+  input.value = '';
+  toast('已添加知识点');
+  selectBank(state.curBank.bank_id, false);
+}
+
+async function deleteKnowledge(id, name) {
+  if (!confirm(`确定删除知识点「${name}」吗？其下试题将归为未分类。`)) return;
+  const res = await api('/api/admin/theory/knowledge/del', { knowledge_id: id });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已删除知识点');
+  selectBank(state.curBank.bank_id, false);
+}
+
+function openBankModal(bank = null) {
+  document.getElementById('bankModalTitle').textContent = bank ? '编辑题库' : '新建题库';
+  document.getElementById('bmId').value = bank ? bank.bank_id : '';
+  document.getElementById('bmName').value = bank ? bank.bank_name : '';
+  document.getElementById('bmDetail').value = bank ? (bank.bank_detail || '') : '';
+  openModal('bankModal');
+}
+
+async function saveBank(e) {
+  e.preventDefault();
+  const id = document.getElementById('bmId').value;
+  const path = id ? '/api/admin/theory/bank/edit' : '/api/admin/theory/bank/add';
+  const res = await api(path, {
+    bank_id: id,
+    bank_name: document.getElementById('bmName').value.trim(),
+    bank_detail: document.getElementById('bmDetail').value.trim(),
+  });
+  if (res.code !== 1) return toast(res.message, true);
+  closeModal('bankModal');
+  toast(id ? '题库已更新' : '题库已创建');
+  state.curBank = res.data;
+  loadBanks();
+}
+
+async function deleteCurrentBank() {
+  if (!state.curBank) return;
+  if (!confirm(`确定删除题库「${state.curBank.bank_name}」及其下全部试题吗？`)) return;
+  const res = await api('/api/admin/theory/bank/del', { bank_id: state.curBank.bank_id });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('题库已删除');
+  state.curBank = null;
+  loadBanks();
+}
+
+async function loadQuestions(page = 1) {
+  if (!state.curBank) return;
+  state.qPage = page;
+  const body = {
+    bank_id: state.curBank.bank_id,
+    question_type: Number(document.getElementById('qFilterType').value || 0),
+    keyword: document.getElementById('qFilterKeyword').value.trim(),
+    page, page_size: 10,
+  };
+  if (state.curKnowledgeId) body.knowledge_ids = [state.curKnowledgeId];
+  const res = await api('/api/admin/theory/question/list', body);
+  if (res.code !== 1) return toast(res.message, true);
+  const { list = [], total = 0, page_size = 10 } = res.data || {};
+  document.getElementById('qPagerInfo').textContent = `共 ${total} 题 · 第 ${page} 页`;
+  const box = document.getElementById('questionList');
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">当前筛选条件下暂无试题</div>';
+    document.getElementById('qPager').innerHTML = '';
+    return;
+  }
+  const ansSet = q => new Set((q.answer && q.answer.choices) || []);
+  box.innerHTML = list.map((q, i) => {
+    const tm = TYPE_META[q.question_type] || { name: q.question_type_name, cls: 'b-slate' };
+    const correctKeys = ansSet(q);
+    const optsHtml = (q.options && q.options.length)
+      ? `<div class="q-opts">${q.options.map(o => `<div class="q-opt ${correctKeys.has(o.key)?'correct':''}"><b>${esc(o.key)}.</b> ${esc(o.text)}</div>`).join('')}</div>`
+      : '';
+    const imgHtml = q.image_path ? `<img class="q-img" src="${esc(q.image_path)}" alt="配图">` : '';
+    return `<div class="q-card">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row-wrap">
+          <span class="badge ${tm.cls}">${esc(tm.name)}</span>
+          <span class="badge b-slate">${q.default_score} 分</span>
+          ${q.knowledge_name ? `<span class="badge b-blue">${esc(q.knowledge_name)}</span>` : '<span class="badge b-slate">未分类</span>'}
+        </div>
+        <div class="row" style="gap:6px;">
+          <button class="btn btn-sm" onclick='editQuestion(${JSON.stringify(q).replace(/'/g,"&#39;")})'>编辑</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteQuestion('${q.question_id}')">删除</button>
+        </div>
+      </div>
+      <div class="q-stem">${(page - 1) * page_size + i + 1}. ${esc(q.stem)}</div>
+      ${imgHtml}
+      ${optsHtml}
+      <div class="q-foot">
+        <span><b style="color:var(--success);">标准答案：</b>${esc(q.answer_text)}</span>
+        <span>${q.analysis ? '解析：' + esc(q.analysis) : ''}</span>
+      </div>
+    </div>`;
+  }).join('');
+
+  const totalPages = Math.max(1, Math.ceil(total / page_size));
+  document.getElementById('qPager').innerHTML = `
+    <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="loadQuestions(${page - 1})">上一页</button>
+    <span class="muted">${page} / ${totalPages}</span>
+    <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="loadQuestions(${page + 1})">下一页</button>
+  `;
+}
+
+function openQuestionModal(q = null) {
+  document.getElementById('qModalTitle').textContent = q ? '编辑试题' : '新增试题';
+  document.getElementById('qmId').value = q ? q.question_id : '';
+  document.getElementById('qmType').value = q ? String(q.question_type) : '2';
+  document.getElementById('qmScore').value = q ? q.default_score : 2;
+  document.getElementById('qmStem').value = q ? q.stem : '';
+  document.getElementById('qmAnalysis').value = q ? (q.analysis || '') : '';
+  const kSel = document.getElementById('qmKnowledge');
+  kSel.innerHTML = '<option value="">未分类</option>' + state.knowledges.map(k => `<option value="${esc(k.knowledge_id)}">${esc(k.knowledge_name)}</option>`).join('');
+  kSel.value = (q && q.knowledge_id) ? q.knowledge_id : '';
+
+  ['A','B','C','D'].forEach((key, idx) => {
+    const opt = q && q.options ? q.options[idx] : null;
+    document.getElementById('qmOpt' + key).value = opt ? opt.text : '';
+  });
+
+  document.getElementById('qmFileInput').value = '';
+  document.getElementById('qmImageFileId').value = (q && q.image_file_id) ? q.image_file_id : '';
+  const preview = document.getElementById('qmImagePreview');
+  if (q && q.image_path) { preview.src = q.image_path; preview.classList.remove('hidden'); }
+  else { preview.classList.add('hidden'); preview.src = ''; }
+
+  renderQModalFields(q);
+  openModal('questionModal');
+}
+
+function editQuestion(q) { openQuestionModal(q); }
+
+function renderQModalFields(q = null) {
+  const t = Number(document.getElementById('qmType').value);
+  const optArea = document.getElementById('qmOptionsArea');
+  const ansArea = document.getElementById('qmAnswerArea');
+  const hint = document.getElementById('qmStemHint');
+  optArea.classList.toggle('hidden', t === 1 || t === 4);
+  hint.textContent = t === 4 ? '（请用 {1}、{2} 标出连续空位）' : '';
+
+  if (t === 1) {
+    const cur = q?.answer?.choices?.[0] || 'A';
+    ansArea.innerHTML = `<label>标准答案 *</label>
+      <div class="row">
+        <label style="font-weight:400;"><input type="radio" name="qmAnsRadio" value="A" ${cur==='A'?'checked':''}> A（正确）</label>
+        <label style="font-weight:400;"><input type="radio" name="qmAnsRadio" value="B" ${cur==='B'?'checked':''}> B（错误）</label>
+      </div>`;
+  } else if (t === 2) {
+    const cur = q?.answer?.choices?.[0] || 'A';
+    ansArea.innerHTML = `<label>标准答案（单选）*</label>
+      <div class="row">${['A','B','C','D'].map(k => `<label style="font-weight:400;"><input type="radio" name="qmAnsRadio" value="${k}" ${cur===k?'checked':''}> ${k}</label>`).join('')}</div>`;
+  } else if (t === 3) {
+    const curSet = new Set(q?.answer?.choices || ['A', 'B']);
+    ansArea.innerHTML = `<label>标准答案（多选，至少两项）*</label>
+      <div class="row">${['A','B','C','D'].map(k => `<label style="font-weight:400;"><input type="checkbox" name="qmAnsCheck" value="${k}" ${curSet.has(k)?'checked':''}> ${k}</label>`).join('')}</div>`;
+  } else {
+    const curText = q && q.answer_text ? q.answer_text : '';
+    ansArea.innerHTML = `<label>填空答案 * <span class="muted">（多空用 & 分隔，单空多个同义答案用 | 分隔，如：预防为主&防消结合）</span></label>
+      <input id="qmFillAns" class="input" value="${esc(curText)}" placeholder="例：北京|北京市">`;
+  }
+}
+
+async function uploadQuestionImage() {
+  const file = document.getElementById('qmFileInput').files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('file_tip', 'question');
+  const res = await api('/api/upload_file', fd, true);
+  if (res.code !== 1) return toast(res.message || '上传失败', true);
+  document.getElementById('qmImageFileId').value = res.data.file_id;
+  const preview = document.getElementById('qmImagePreview');
+  preview.src = res.data.file_path;
+  preview.classList.remove('hidden');
+  toast('配图上传成功');
+}
+
+function clearQuestionImage() {
+  document.getElementById('qmFileInput').value = '';
+  document.getElementById('qmImageFileId').value = '';
+  const preview = document.getElementById('qmImagePreview');
+  preview.src = '';
+  preview.classList.add('hidden');
+}
+
+async function saveQuestion(e) {
+  e.preventDefault();
+  const id = document.getElementById('qmId').value;
+  const qtype = Number(document.getElementById('qmType').value);
+  const options = [];
+  if (qtype === 2 || qtype === 3) {
+    ['A','B','C','D'].forEach(k => {
+      const text = document.getElementById('qmOpt' + k).value.trim();
+      if (text) options.push({ key: k, text });
+    });
+  }
+  const answer = {};
+  if (qtype === 1 || qtype === 2) {
+    const checked = document.querySelector('input[name="qmAnsRadio"]:checked');
+    answer.choices = checked ? [checked.value] : [];
+  } else if (qtype === 3) {
+    answer.choices = Array.from(document.querySelectorAll('input[name="qmAnsCheck"]:checked')).map(x => x.value);
+  } else {
+    const raw = (document.getElementById('qmFillAns').value || '').trim();
+    answer.blanks = raw ? raw.split('&').map(part => part.split('|').map(s => s.trim()).filter(Boolean)) : [];
+  }
+
+  const kVal = document.getElementById('qmKnowledge').value;
+  const imgVal = document.getElementById('qmImageFileId').value;
+  const path = id ? '/api/admin/theory/question/edit' : '/api/admin/theory/question/add';
+  const res = await api(path, {
+    question_id: id,
+    bank_id: state.curBank.bank_id,
+    question_type: qtype,
+    knowledge_id: kVal || null,
+    default_score: Number(document.getElementById('qmScore').value),
+    stem: document.getElementById('qmStem').value,
+    image_file_id: imgVal || null,
+    options,
+    answer,
+    analysis: document.getElementById('qmAnalysis').value,
+  });
+  if (res.code !== 1) return toast(res.message || '保存失败', true);
+  closeModal('questionModal');
+  toast(id ? '试题已更新' : '试题已新增');
+  selectBank(state.curBank.bank_id, false);
+  loadBanks();
+}
+
+async function deleteQuestion(qid) {
+  if (!confirm('确定删除这道试题吗？')) return;
+  const res = await api('/api/admin/theory/question/del', { question_id: qid });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已删除试题');
+  selectBank(state.curBank.bank_id, false);
+  loadBanks();
+}
+
+// ---------- 题库 Excel 导入 ----------
+function openImportModal(toCurrent) {
+  state.importToCurrent = toCurrent;
+  document.getElementById('imTitle').textContent = toCurrent ? 'Excel 追加导入到当前题库' : 'Excel 导入并新建题库';
+  document.getElementById('imNewBankFields').classList.toggle('hidden', toCurrent);
+  document.getElementById('imTargetHint').classList.toggle('hidden', !toCurrent);
+  if (toCurrent && state.curBank) document.getElementById('imTargetBankName').textContent = state.curBank.bank_name;
+  document.getElementById('imBankName').value = '';
+  document.getElementById('imBankDetail').value = '';
+  document.getElementById('imFile').value = '';
+  document.getElementById('imResultBox').classList.add('hidden');
+  openModal('importModal');
+}
+
+async function submitBankImport(e) {
+  e.preventDefault();
+  const file = document.getElementById('imFile').files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  if (state.importToCurrent && state.curBank) {
+    fd.append('bank_id', state.curBank.bank_id);
+  } else {
+    fd.append('bank_name', document.getElementById('imBankName').value.trim());
+    fd.append('bank_detail', document.getElementById('imBankDetail').value.trim());
+  }
+  const res = await api('/api/admin/theory/bank/import', fd, true);
+  const box = document.getElementById('imResultBox');
+  box.classList.remove('hidden');
+  const d = res.data || {};
+  if (res.code !== 1) {
+    toast(res.message || '导入失败', true);
+    const errs = d.errors || [];
+    box.innerHTML = `<div style="padding:10px 12px;border-radius:8px;background:var(--danger-soft);color:var(--danger);margin-bottom:8px;">${esc(res.message)}</div>` +
+      (errs.length ? `<table><thead><tr><th>行号</th><th>原因</th></tr></thead><tbody>${errs.map(x => `<tr><td>第 ${x.row} 行</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table>` : '');
+    return;
+  }
+  toast(res.message || '导入成功');
+  box.innerHTML = `<div style="padding:10px 12px;border-radius:8px;background:var(--success-soft);color:var(--success);">
+    导入成功：共 ${d.total || 0} 行，新增 <b>${d.imported || 0}</b> 道试题，跳过重复 ${(d.skipped || []).length} 行，新建知识点 ${(d.new_knowledge || []).length} 个，识别配图 ${(d.image_rows || []).length} 张。
+  </div>`;
+  state.curBank = { bank_id: d.bank_id };
+  loadBanks();
+}
+
+// ---------- 部门树与人员 ----------
+function flattenDepts(nodes, out = []) {
+  (nodes || []).forEach(n => {
+    out.push(n);
+    if (n.children && n.children.length) flattenDepts(n.children, out);
+  });
+  return out;
+}
+
+async function loadDeptTree() {
+  const res = await api('/api/admin/dept/tree', {});
+  if (res.code !== 1) return;
+  state.deptTree = res.data || [];
+  state.flatDepts = flattenDepts(state.deptTree);
+  document.getElementById('deptTreeBox').innerHTML = renderDeptNodes(state.deptTree, 0);
+}
+
+function renderDeptNodes(nodes, depth) {
+  if (!nodes || !nodes.length) return depth === 0 ? '<div class="muted" style="padding:10px;">暂未配置部门</div>' : '';
+  return nodes.map(n => `
+    <div>
+      <div class="dept-node ${state.curDeptId === n.dept_id ? 'active' : ''}" style="padding-left:${10 + depth * 16}px;" onclick="selectDept('${n.dept_id}')">
+        <span>${esc(n.dept_name)}</span>
+        <span class="row" style="gap:4px;">
+          <button class="btn btn-sm" style="padding:1px 6px;" title="添加子部门" onclick="event.stopPropagation();openDeptModal('${n.dept_id}','${esc(n.dept_name_all)}')">+</button>
+          <button class="btn btn-danger btn-sm" style="padding:1px 6px;" title="删除部门" onclick="event.stopPropagation();deleteDept('${n.dept_id}','${esc(n.dept_name)}')">×</button>
+        </span>
+      </div>
+      ${renderDeptNodes(n.children, depth + 1)}
+    </div>
+  `).join('');
+}
+
+function selectDept(deptId) {
+  state.curDeptId = deptId;
+  document.getElementById('deptAllNode').classList.toggle('active', deptId === '');
+  document.getElementById('deptTreeBox').innerHTML = renderDeptNodes(state.deptTree, 0);
+  loadUsers(1);
+}
+
+function openDeptModal(parentId, parentName = '（顶级根部门）') {
+  document.getElementById('dmParentId').value = parentId;
+  document.getElementById('dmParentName').value = parentName;
+  document.getElementById('dmName').value = '';
+  openModal('deptModal');
+}
+
+async function saveDept(e) {
+  e.preventDefault();
+  const res = await api('/api/admin/dept/add', {
+    parent_id: document.getElementById('dmParentId').value,
+    dept_name: document.getElementById('dmName').value.trim(),
+  });
+  if (res.code !== 1) return toast(res.message, true);
+  closeModal('deptModal');
+  toast('部门创建成功');
+  loadDeptTree();
+}
+
+async function deleteDept(id, name) {
+  if (!confirm(`确定删除部门「${name}」吗？`)) return;
+  const res = await api('/api/admin/dept/del', { dept_id: id });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已删除部门');
+  if (state.curDeptId === id) state.curDeptId = '';
+  loadDeptTree();
+}
+
+async function loadUsers(page = 1) {
+  state.uPage = page;
+  const res = await api('/api/admin/user/list', {
+    keyword: document.getElementById('userKeyword').value.trim(),
+    dept_id: state.curDeptId,
+    role: document.getElementById('userRoleFilter').value,
+    page, page_size: 15,
+  });
+  if (res.code !== 1) return toast(res.message, true);
+  const { list = [], total = 0, page_size = 15 } = res.data || {};
+  const tb = document.getElementById('userTableBody');
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="empty">暂无人员数据</td></tr>';
+  } else {
+    tb.innerHTML = list.map(u => `<tr>
+      <td><b>${esc(u.name)}</b></td>
+      <td>${esc(u.account)}</td>
+      <td>${esc(u.identity_no || '-')}</td>
+      <td>${esc(u.dept_name || '-')}</td>
+      <td><span class="badge ${u.role==='admin'?'b-indigo':u.role==='manager'?'b-blue':'b-slate'}">${esc(u.role)}</span></td>
+      <td><span class="badge ${u.status===1?'b-emerald':'b-rose'}">${u.status===1?'正常':'停用'}</span></td>
+      <td>
+        <div class="row" style="gap:4px;">
+          <button class="btn btn-sm" onclick="toggleUserStatus('${u.user_id}', ${u.status===1?0:1})">${u.status===1?'停用':'启用'}</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.user_id}','${esc(u.name)}')">删除</button>
+        </div>
+      </td>
+    </tr>`).join('');
+  }
+  const totalPages = Math.max(1, Math.ceil(total / page_size));
+  document.getElementById('userPager').innerHTML = `
+    <span class="muted">共 ${total} 人</span>
+    <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="loadUsers(${page - 1})">上一页</button>
+    <span class="muted">${page} / ${totalPages}</span>
+    <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="loadUsers(${page + 1})">下一页</button>
+  `;
+}
+
+function openUserModal() {
+  const sel = document.getElementById('umDeptId');
+  sel.innerHTML = '<option value="">不选</option>' + state.flatDepts.map(d => `<option value="${esc(d.dept_id)}">${esc(d.dept_name_all)}</option>`).join('');
+  if (state.curDeptId) sel.value = state.curDeptId;
+  ['umName','umIdNo','umAccount','umPassword'].forEach(id => document.getElementById(id).value = '');
+  openModal('userModal');
+}
+
+async function saveUser(e) {
+  e.preventDefault();
+  const res = await api('/api/admin/user/add', {
+    name: document.getElementById('umName').value.trim(),
+    identity_no: document.getElementById('umIdNo').value.trim(),
+    account: document.getElementById('umAccount').value.trim(),
+    password: document.getElementById('umPassword').value,
+    dept_id: document.getElementById('umDeptId').value,
+    role: document.getElementById('umRole').value,
+  });
+  if (res.code !== 1) return toast(res.message, true);
+  closeModal('userModal');
+  toast('人员创建成功');
+  loadUsers(1);
+}
+
+async function toggleUserStatus(userID, status) {
+  const res = await api('/api/admin/user/status', { user_id: userID, status });
+  if (res.code !== 1) return toast(res.message, true);
+  toast(status === 1 ? '已启用' : '已停用');
+  loadUsers(state.uPage);
+}
+
+async function deleteUser(userID, name) {
+  if (!confirm(`确定删除人员「${name}」吗？`)) return;
+  const res = await api('/api/admin/user/del', { user_id: userID });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已删除人员');
+  loadUsers(state.uPage);
+}
+
+function openUserImportModal() {
+  document.getElementById('uimFile').value = '';
+  document.getElementById('uimResultBox').classList.add('hidden');
+  openModal('userImportModal');
+}
+
+async function submitUserImport(e) {
+  e.preventDefault();
+  const file = document.getElementById('uimFile').files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await api('/api/admin/user/import', fd, true);
+  const box = document.getElementById('uimResultBox');
+  box.classList.remove('hidden');
+  if (res.code !== 1) {
+    toast(res.message || '导入失败', true);
+    const errs = (res.data && res.data.errors) || [];
+    box.innerHTML = `<div style="padding:8px 10px;background:var(--danger-soft);color:var(--danger);border-radius:7px;margin-bottom:6px;">${esc(res.message)}</div>` +
+      (errs.length ? `<table><thead><tr><th>行号</th><th>原因</th></tr></thead><tbody>${errs.map(x => `<tr><td>第 ${x.row} 行</td><td>${esc(x.reason)}</td></tr>`).join('')}</tbody></table>` : '');
+    return;
+  }
+  toast('导入成功');
+  box.innerHTML = `<div style="padding:8px 10px;background:var(--success-soft);color:var(--success);border-radius:7px;">导入完成：新增 ${res.data?.imported || 0} 人。</div>`;
+  loadUsers(1);
+}
+
+// ---------- 注册审批 ----------
+async function loadRegisters() {
+  const status = Number(document.getElementById('regStatusFilter').value);
+  const res = await api('/api/admin/user/register/list', { audit_status: status, page: 1, page_size: 50 });
+  if (res.code !== 1) return toast(res.message, true);
+  const list = (res.data && res.data.list) || [];
+  const tb = document.getElementById('regTableBody');
+  if (!list.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">暂无申请记录</td></tr>'; return; }
+  const stMap = { 0: ['待审核','b-amber'], 1: ['已通过','b-emerald'], 2: ['已驳回','b-rose'] };
+  tb.innerHTML = list.map(r => {
+    const [lbl, cls] = stMap[r.audit_status] || ['未知','b-slate'];
+    return `<tr>
+      <td><b>${esc(r.name)}</b></td>
+      <td>${esc(r.identity_no)}</td>
+      <td>${esc(r.account)}</td>
+      <td>${esc(r.dept_name || '-')}</td>
+      <td><span class="badge ${cls}">${lbl}</span>${r.reject_reason ? '<div class="muted">' + esc(r.reject_reason) + '</div>' : ''}</td>
+      <td>${esc(r.create_at)}</td>
+      <td>${r.audit_status === 0 ? `<div class="row" style="gap:4px;">
+        <button class="btn btn-success btn-sm" onclick="approveReg('${r.register_id}')">通过</button>
+        <button class="btn btn-danger btn-sm" onclick="rejectReg('${r.register_id}')">驳回</button>
+      </div>` : '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function approveReg(id) {
+  const res = await api('/api/admin/user/register/approve', { register_id: id });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已审核通过并创建正式账号');
+  loadRegisters();
+}
+
+async function rejectReg(id) {
+  const reason = prompt('请输入驳回原因：');
+  if (!reason || !reason.trim()) return;
+  const res = await api('/api/admin/user/register/reject', { register_id: id, reject_reason: reason.trim() });
+  if (res.code !== 1) return toast(res.message, true);
+  toast('已驳回申请');
+  loadRegisters();
+}
+
+init();
+</script>
+</body>
+</html>
