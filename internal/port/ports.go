@@ -15,6 +15,20 @@ const (
 	RoleExaminee = "examinee" // 考生：扫码/列表参加考试、理论练习、查看个人记录
 )
 
+// RoleName 返回系统角色编码对应的中文展示名称；未知角色返回原编码。
+func RoleName(role string) string {
+	switch role {
+	case RoleAdmin:
+		return "管理员"
+	case RoleManager:
+		return "考务教员"
+	case RoleExaminee:
+		return "考生"
+	default:
+		return role
+	}
+}
+
 // Principal 请求上下文中的标准用户身份。
 type Principal struct {
 	UserID     string   `json:"user_id"`               // 本系统人员主键 UUID

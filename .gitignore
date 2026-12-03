@@ -16,6 +16,10 @@ conf/*.yml
 .env
 .env.local
 
+# Apifox 本地凭证与同步用 OpenAPI 文档（不入库）
+docs/apifox/
+api-spec/
+
 # IDE
 .vscode/
 .idea/

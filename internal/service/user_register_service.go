@@ -85,7 +85,8 @@ type UserRegisterDTO struct {
 	Name            string `json:"name"`                      // 申请人姓名
 	DeptID          string `json:"dept_id"`                   // 申请所属部门 ID
 	DeptName        string `json:"dept_name"`                 // 所属部门/单位名称
-	Role            string `json:"role"`                      // 申请角色
+	Role            string `json:"role"`                      // 申请角色编码
+	RoleName        string `json:"role_name"`                 // 申请角色中文名称
 	AuditStatus     int16  `json:"audit_status"`              // 审核状态：0 待审核 / 1 已通过 / 2 已驳回
 	AuditStatusText string `json:"audit_status_text"`         // 审核状态中文描述
 	AuditRemark     string `json:"audit_remark"`              // 审核备注/驳回原因
@@ -111,6 +112,7 @@ func ToUserRegisterDTO(r model.UserRegister) UserRegisterDTO {
 		DeptID:          r.DeptID,
 		DeptName:        r.DeptName,
 		Role:            r.Role,
+		RoleName:        port.RoleName(r.Role),
 		AuditStatus:     r.AuditStatus,
 		AuditStatusText: RegisterAuditStatusText(r.AuditStatus),
 		AuditRemark:     r.AuditRemark,

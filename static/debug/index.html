@@ -565,7 +565,7 @@
           </div>
           <div class="field">
             <label>默认分值 *</label>
-            <input id="qmScore" type="number" step="any" min="0.01" class="input" value="2" required>
+            <input id="qmScore" type="number" step="any" min="0" class="input" value="2" required>
           </div>
         </div>
         <div class="grid-2">
@@ -662,11 +662,12 @@
   </div>
 </div>
 
-<!-- 弹窗：新增人员 -->
+<!-- 弹窗：新增 / 编辑人员 -->
 <div id="userModal" class="modal-mask">
   <div class="modal" style="max-width:500px;">
-    <div class="modal-hd"><span>新增人员</span><button class="btn btn-sm" onclick="closeModal('userModal')">✕</button></div>
+    <div class="modal-hd"><span id="umTitle">新增人员</span><button class="btn btn-sm" onclick="closeModal('userModal')">✕</button></div>
     <form onsubmit="saveUser(event)">
+      <input type="hidden" id="umUserId">
       <div class="modal-bd">
         <div class="grid-2">
           <div class="field"><label>姓名 *</label><input id="umName" class="input" required></div>
@@ -674,7 +675,7 @@
         </div>
         <div class="grid-2">
           <div class="field"><label>登录账号</label><input id="umAccount" class="input" placeholder="留空默认用证件号"></div>
-          <div class="field"><label>初始密码</label><input id="umPassword" class="input" placeholder="留空默认证件后6位"></div>
+          <div class="field" id="umPasswordField"><label>初始密码</label><input id="umPassword" class="input" placeholder="留空默认证件后6位"></div>
         </div>
         <div class="grid-2">
           <div class="field"><label>所属部门</label><select id="umDeptId" class="select"><option value="">不选</option></select></div>
@@ -690,7 +691,7 @@
       </div>
       <div class="modal-ft">
         <button type="button" class="btn" onclick="closeModal('userModal')">取消</button>
-        <button type="submit" class="btn btn-primary">创建</button>
+        <button id="umSubmitBtn" type="submit" class="btn btn-primary">创建</button>
       </div>
     </form>
   </div>
@@ -1434,10 +1435,11 @@ async function loadUsers(page = 1) {
       <td>${esc(u.account)}</td>
       <td>${esc(u.identity_no || '-')}</td>
       <td>${esc(u.dept_name || '-')}</td>
-      <td><span class="badge ${u.role==='admin'?'b-indigo':u.role==='manager'?'b-blue':'b-slate'}">${esc(u.role)}</span></td>
+      <td><span class="badge ${u.role==='admin'?'b-indigo':u.role==='manager'?'b-blue':'b-slate'}">${esc(u.role_name || u.role)}</span></td>
       <td><span class="badge ${u.status===1?'b-emerald':'b-rose'}">${u.status===1?'正常':'停用'}</span></td>
       <td>
         <div class="row" style="gap:4px;">
+          <button class="btn btn-sm" onclick="openUserModal('${u.user_id}')">编辑</button>
           <button class="btn btn-sm" onclick="toggleUserStatus('${u.user_id}', ${u.status===1?0:1})">${u.status===1?'停用':'启用'}</button>
           <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.user_id}','${esc(u.name)}')">删除</button>
         </div>
@@ -1453,28 +1455,53 @@ async function loadUsers(page = 1) {
   `;
 }
 
-function openUserModal() {
+async function openUserModal(userID = '') {
   const sel = document.getElementById('umDeptId');
   sel.innerHTML = '<option value="">不选</option>' + state.flatDepts.map(d => `<option value="${esc(d.dept_id)}">${esc(d.dept_name_all)}</option>`).join('');
-  if (state.curDeptId) sel.value = state.curDeptId;
+  document.getElementById('umUserId').value = userID;
+  const isEdit = Boolean(userID);
+  document.getElementById('umTitle').textContent = isEdit ? '编辑人员' : '新增人员';
+  document.getElementById('umSubmitBtn').textContent = isEdit ? '保存' : '创建';
+  document.getElementById('umPasswordField').classList.toggle('hidden', isEdit);
   ['umName','umIdNo','umAccount','umPassword'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('umRole').value = 'examinee';
+  if (isEdit) {
+    const res = await api('/api/admin/user/info', { user_id: userID });
+    if (res.code !== 1) return toast(res.message || '加载人员详情失败', true);
+    const u = res.data || {};
+    document.getElementById('umName').value = u.name || '';
+    document.getElementById('umIdNo').value = u.identity_no || '';
+    document.getElementById('umAccount').value = u.account || '';
+    sel.value = u.dept_id || '';
+    document.getElementById('umRole').value = u.role || 'examinee';
+  } else if (state.curDeptId) {
+    sel.value = state.curDeptId;
+  }
   openModal('userModal');
 }
 
 async function saveUser(e) {
   e.preventDefault();
-  const res = await api('/api/admin/user/add', {
+  const userID = document.getElementById('umUserId').value.trim();
+  const payload = {
     name: document.getElementById('umName').value.trim(),
     identity_no: document.getElementById('umIdNo').value.trim(),
     account: document.getElementById('umAccount').value.trim(),
-    password: document.getElementById('umPassword').value,
     dept_id: document.getElementById('umDeptId').value,
     role: document.getElementById('umRole').value,
-  });
+  };
+  let url = '/api/admin/user/add';
+  if (userID) {
+    url = '/api/admin/user/edit';
+    payload.user_id = userID;
+  } else {
+    payload.password = document.getElementById('umPassword').value;
+  }
+  const res = await api(url, payload);
   if (res.code !== 1) return toast(res.message, true);
   closeModal('userModal');
-  toast('人员创建成功');
-  loadUsers(1);
+  toast(userID ? '人员修改成功' : '人员创建成功');
+  loadUsers(userID ? state.uPage : 1);
 }
 
 async function toggleUserStatus(userID, status) {

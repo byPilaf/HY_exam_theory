@@ -43,7 +43,8 @@ type UserDTO struct {
 	Name       string `json:"name"`                  // 姓名
 	DeptID     string `json:"dept_id"`               // 所属部门 ID
 	DeptName   string `json:"dept_name"`             // 所属部门/单位名称
-	Role       string `json:"role"`                  // 角色：admin / manager / examinee
+	Role       string `json:"role"`                  // 角色编码：admin / manager / examinee
+	RoleName   string `json:"role_name"`             // 角色中文名称：管理员 / 考务教员 / 考生
 	Status     int16  `json:"status"`                // 状态：1 正常 / 0 停用
 	CreateAt   string `json:"create_at"`             // 创建时间（YYYY-MM-DD HH:mm:ss）
 	UpdateAt   string `json:"update_at"`             // 更新时间（YYYY-MM-DD HH:mm:ss）
@@ -61,6 +62,7 @@ func ToUserDTO(u model.User) UserDTO {
 		DeptID:     u.DeptID,
 		DeptName:   u.DeptName,
 		Role:       u.Role,
+		RoleName:   port.RoleName(u.Role),
 		Status:     u.Status,
 		CreateAt:   FormatTime(u.CreateAt),
 		UpdateAt:   FormatTime(u.UpdateAt),
