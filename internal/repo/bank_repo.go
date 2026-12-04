@@ -178,3 +178,25 @@ func (r *BankRepo) CountByBanks(ctx context.Context, bankIDs []string) (question
 	}
 	return questionCounts, paperCounts, nil
 }
+
+// MapNamesByIDs 批量查询题库 ID 到名称的映射。
+func (r *BankRepo) MapNamesByIDs(ctx context.Context, bankIDs []string) (map[string]string, error) {
+	result := make(map[string]string, len(bankIDs))
+	if len(bankIDs) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		BankID   string `gorm:"column:bank_id"`
+		BankName string `gorm:"column:bank_name"`
+	}
+	if err := r.DB(ctx).Model(&model.Bank{}).
+		Select("bank_id, bank_name").
+		Where("bank_id IN ?", bankIDs).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.BankID] = row.BankName
+	}
+	return result, nil
+}

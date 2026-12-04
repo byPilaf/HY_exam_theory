@@ -59,18 +59,18 @@
 
 ---
 
-## Phase 3：试卷管理（固定卷 + 随机卷 + 预览）
+## Phase 3：试卷管理（固定卷 + 随机卷 + 预览，已完成 ✅）
 
 **目标**：完成试卷模板组装、可行性校验与预览。
 
-- [ ] **试卷管理**：`POST /api/admin/theory/paper/add|edit|del|list|info`
+- [x] **试卷管理**：`POST /api/admin/theory/paper/add|edit|del|list|info`
   - 复用 `pkg/theory.ValidatePaper` 校验总分、分数线与题分和
   - 固定卷：校验试题均属于所选题库并保存 `exam_theory_paper_question`
   - 随机卷：基于题库题池调用 `pkg/theory.Draw(..., nil)` 校验规则可抽取性，保存 `exam_theory_paper_rule`
   - 删除校验：已被未删除考核引用时给出提示或限制
-- [ ] **试卷预览**：`POST /api/admin/theory/paper/preview`
+- [x] **试卷预览**：`POST /api/admin/theory/paper/preview`
   - 固定卷按序返回完整题目；随机卷按规则试抽一份完整预览卷（含同卷提示）
-- [ ] **验收标准**：固定卷、随机卷均可创建、编辑、预览，题量不足或总分不匹配时拦截清晰。
+- [x] **验收标准**：固定卷、随机卷均可创建、编辑、预览，题量不足或总分不匹配时拦截清晰。
 
 ---
 

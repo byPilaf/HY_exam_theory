@@ -47,6 +47,14 @@ type QuestionStatRow struct {
 	DefaultScore float64 `gorm:"column:default_score"` // 默认分值
 }
 
+// QuestionPoolRow 抽题题池轻量行（用于随机卷可行性校验与抽题）。
+type QuestionPoolRow struct {
+	QuestionID   string  `gorm:"column:question_id"`   // 试题主键 UUID
+	QuestionType int16   `gorm:"column:question_type"` // 题型
+	KnowledgeID  *string `gorm:"column:knowledge_id"`  // 知识点 ID
+	DefaultScore float64 `gorm:"column:default_score"` // 默认分值
+}
+
 // GetByID 按主键查询未软删试题。
 func (r *QuestionRepo) GetByID(ctx context.Context, questionID string) (*model.Question, error) {
 	var q model.Question
@@ -66,6 +74,31 @@ func (r *QuestionRepo) ListByIDs(ctx context.Context, ids []string) ([]model.Que
 		return nil, err
 	}
 	return list, nil
+}
+
+// ListByIDsIncludeDeleted 批量查询试题列表（包含已软删除记录，用于固定卷详情展示与删除标记）。
+func (r *QuestionRepo) ListByIDsIncludeDeleted(ctx context.Context, ids []string) ([]model.Question, error) {
+	list := make([]model.Question, 0)
+	if len(ids) == 0 {
+		return list, nil
+	}
+	if err := r.DB(ctx).Where("question_id IN ?", ids).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListPoolByBank 查询指定题库内全部未软删试题的轻量题池（按创建时间升序，保证确定性校验顺序一致）。
+func (r *QuestionRepo) ListPoolByBank(ctx context.Context, bankID string) ([]QuestionPoolRow, error) {
+	rows := make([]QuestionPoolRow, 0)
+	if err := r.DB(ctx).Model(&model.Question{}).
+		Select("question_id, question_type, knowledge_id, default_score").
+		Where("bank_id = ? AND delete_at IS NULL", bankID).
+		Order("create_at ASC, question_id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // List 按筛选条件分页查询未软删试题列表。

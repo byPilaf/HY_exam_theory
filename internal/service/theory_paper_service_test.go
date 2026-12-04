@@ -1,0 +1,194 @@
+package service
+
+import (
+	"strings"
+	"testing"
+
+	"exam-theory/internal/model"
+	"exam-theory/internal/repo"
+	"exam-theory/pkg/theory"
+
+	"github.com/google/uuid"
+)
+
+func TestBuildValidatedPaperInputFixed(t *testing.T) {
+	bankID := uuid.NewString()
+	q1 := uuid.NewString()
+	q2 := uuid.NewString()
+
+	// 1. 合法四级制固定卷
+	p, err := buildValidatedPaperInput(PaperSaveInput{
+		PaperName:       "安全法规固定卷",
+		PaperDetail:     "基础测试",
+		BankID:          bankID,
+		TotalScore:      100,
+		GradeScale:      theory.ScaleFour,
+		ExcellentScore:  90,
+		GoodScore:       80,
+		PassScore:       60,
+		DurationSeconds: 3600,
+		PaperMode:       theory.ModeFixed,
+		Questions: []PaperQuestionInput{
+			{QuestionID: q1, Score: 40},
+			{QuestionID: q2, Score: 60},
+		},
+	}, false)
+	if err != nil {
+		t.Fatalf("合法固定卷校验失败: %v", err)
+	}
+	if len(p.Questions) != 2 || p.Questions[0].Sort != 1 || p.Questions[1].Sort != 2 {
+		t.Fatalf("固定卷排序编排异常: %+v", p.Questions)
+	}
+
+	// 2. 两级制会自动忽略优秀/良好分数线并归零
+	p2, err := buildValidatedPaperInput(PaperSaveInput{
+		PaperName:       "两级制固定卷",
+		BankID:          bankID,
+		TotalScore:      50,
+		GradeScale:      theory.ScaleTwo,
+		ExcellentScore:  45,
+		GoodScore:       40,
+		PassScore:       30,
+		DurationSeconds: 0,
+		PaperMode:       theory.ModeFixed,
+		Questions: []PaperQuestionInput{
+			{QuestionID: q1, Score: 50},
+		},
+	}, false)
+	if err != nil {
+		t.Fatalf("合法两级制固定卷校验失败: %v", err)
+	}
+	if p2.ExcellentScore != 0 || p2.GoodScore != 0 {
+		t.Fatalf("两级制应清空优秀/良好分数线，实际 excellent=%v good=%v", p2.ExcellentScore, p2.GoodScore)
+	}
+
+	// 3. 题分之和不等于总分应明确拦截
+	_, err = buildValidatedPaperInput(PaperSaveInput{
+		PaperName:      "总分不匹配固定卷",
+		BankID:         bankID,
+		TotalScore:     100,
+		GradeScale:     theory.ScaleTwo,
+		PassScore:      60,
+		PaperMode:      theory.ModeFixed,
+		Questions:      []PaperQuestionInput{{QuestionID: q1, Score: 40}},
+	}, false)
+	if err == nil || !strings.Contains(err.Error(), "需等于试卷分值") {
+		t.Fatalf("预期拦截总分不匹配错误，实际: %v", err)
+	}
+
+	// 4. 重复试题拦截
+	_, err = buildValidatedPaperInput(PaperSaveInput{
+		PaperName:  "重复试题卷",
+		BankID:     bankID,
+		TotalScore: 100,
+		GradeScale: theory.ScaleTwo,
+		PassScore:  60,
+		PaperMode:  theory.ModeFixed,
+		Questions: []PaperQuestionInput{
+			{QuestionID: q1, Score: 50},
+			{QuestionID: q1, Score: 50},
+		},
+	}, false)
+	if err == nil || !strings.Contains(err.Error(), "重复") {
+		t.Fatalf("预期拦截重复试题错误，实际: %v", err)
+	}
+}
+
+func TestBuildValidatedPaperInputRandom(t *testing.T) {
+	bankID := uuid.NewString()
+	k1 := uuid.NewString()
+	qTypeSingle := theory.TypeSingle
+
+	p, err := buildValidatedPaperInput(PaperSaveInput{
+		PaperName:       "随机抽题测试卷",
+		BankID:          bankID,
+		TotalScore:      20,
+		GradeScale:      theory.ScaleTwo,
+		PassScore:       12,
+		DurationSeconds: 1800,
+		PaperMode:       theory.ModeRandom,
+		Rules: []PaperRuleInput{
+			{
+				QuestionType:  &qTypeSingle,
+				KnowledgeIDs:  []string{k1, repo.UnclassifiedKnowledgeID, k1, ""},
+				DefaultScores: []float64{2, 2.00, 3},
+				PickCount:     5,
+				ScoreEach:     4,
+			},
+		},
+	}, false)
+	if err != nil {
+		t.Fatalf("合法随机卷校验失败: %v", err)
+	}
+	if len(p.Rules) != 1 {
+		t.Fatalf("预期 1 条规则，实际 %d", len(p.Rules))
+	}
+	// 知识点应去重且将空串/全零归一为 uuid.Nil
+	if len(p.Rules[0].KnowledgeIDs) != 2 || p.Rules[0].KnowledgeIDs[1] != uuid.Nil {
+		t.Fatalf("知识点去重与未分类归一异常: %+v", p.Rules[0].KnowledgeIDs)
+	}
+	// 默认分值应去重
+	if len(p.Rules[0].DefaultScores) != 2 {
+		t.Fatalf("默认分值去重异常: %+v", p.Rules[0].DefaultScores)
+	}
+
+	// 编辑模式校验非法 paper_id
+	_, err = buildValidatedPaperInput(PaperSaveInput{
+		PaperID:    "not-a-uuid",
+		PaperName:  "编辑卷",
+		BankID:     bankID,
+		TotalScore: 20,
+		GradeScale: theory.ScaleTwo,
+		PassScore:  12,
+		PaperMode:  theory.ModeRandom,
+		Rules:      []PaperRuleInput{{PickCount: 2, ScoreEach: 10}},
+	}, true)
+	if err == nil || !strings.Contains(err.Error(), "试卷 ID 格式不正确") {
+		t.Fatalf("预期拦截非法 paper_id，实际: %v", err)
+	}
+}
+
+func TestComputePaperHasSurplusAndDecodeModelRules(t *testing.T) {
+	k1 := uuid.New()
+	qTypeSingle := int16(theory.TypeSingle)
+
+	rows := []model.PaperRule{
+		{
+			RuleID:        uuid.NewString(),
+			PaperID:       uuid.NewString(),
+			QuestionType:  &qTypeSingle,
+			KnowledgeIDs:  `["` + k1.String() + `"]`,
+			DefaultScores: `[2]`,
+			PickCount:     2,
+			ScoreEach:     5,
+			RuleSort:      1,
+		},
+	}
+	rules, err := decodeModelRules(rows)
+	if err != nil {
+		t.Fatalf("解码模型规则失败: %v", err)
+	}
+	if len(rules) != 1 || rules[0].QuestionType == nil || *rules[0].QuestionType != theory.TypeSingle {
+		t.Fatalf("解码规则题型异常: %+v", rules)
+	}
+
+	// 题池刚好 2 道候选：无余量（人人同卷）
+	poolExact := []theory.PoolQuestion{
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k1, DefaultScore: 2},
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k1, DefaultScore: 2},
+	}
+	if computePaperHasSurplus(theory.ModeRandom, rules, poolExact) {
+		t.Fatalf("候选数等于抽取数时不应有余量")
+	}
+
+	// 题池 3 道候选：有余量
+	poolMore := append(poolExact, theory.PoolQuestion{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k1, DefaultScore: 2})
+	if !computePaperHasSurplus(theory.ModeRandom, rules, poolMore) {
+		t.Fatalf("候选数大于抽取数时应标记有余量")
+	}
+
+	// 固定卷恒为 false
+	if computePaperHasSurplus(theory.ModeFixed, rules, poolMore) {
+		t.Fatalf("固定卷不应标记 has_surplus")
+	}
+}

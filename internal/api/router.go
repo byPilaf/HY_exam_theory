@@ -25,6 +25,7 @@ type RouterDeps struct {
 	DeptService         *service.DeptService         // 部门树管理业务服务
 	FileService         *service.FileService         // 文件上传业务服务
 	TheoryBankService   *service.TheoryBankService   // 题库/知识点/试题与导入业务服务
+	TheoryPaperService  *service.TheoryPaperService  // 理论试卷模板与预览业务服务
 }
 
 // NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
@@ -67,6 +68,7 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 	deptHandler := NewDeptHandler(deps.DeptService)
 	fileHandler := NewFileHandler(deps.FileService)
 	theoryBankHandler := NewTheoryBankHandler(deps.TheoryBankService)
+	theoryPaperHandler := NewTheoryPaperHandler(deps.TheoryPaperService)
 
 	// 公开认证接口（独立模式登录、自助注册与注册页部门树）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
@@ -115,31 +117,42 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 			adminRegister.POST("/reject", registerHandler.Reject)
 		}
 	}
-	if deps.TheoryBankService != nil {
+	if deps.TheoryBankService != nil || deps.TheoryPaperService != nil {
 		adminTheory := admin.Group("/theory")
-		adminTheory.POST("/meta", theoryBankHandler.Meta)
+		if deps.TheoryBankService != nil {
+			adminTheory.POST("/meta", theoryBankHandler.Meta)
 
-		adminBank := adminTheory.Group("/bank")
-		adminBank.POST("/add", theoryBankHandler.BankAdd)
-		adminBank.POST("/edit", theoryBankHandler.BankEdit)
-		adminBank.POST("/del", theoryBankHandler.BankDel)
-		adminBank.POST("/list", theoryBankHandler.BankList)
-		adminBank.POST("/info", theoryBankHandler.BankInfo)
-		adminBank.POST("/import", theoryBankHandler.BankImport)
-		adminBank.GET("/import/template", theoryBankHandler.BankImportTemplate)
+			adminBank := adminTheory.Group("/bank")
+			adminBank.POST("/add", theoryBankHandler.BankAdd)
+			adminBank.POST("/edit", theoryBankHandler.BankEdit)
+			adminBank.POST("/del", theoryBankHandler.BankDel)
+			adminBank.POST("/list", theoryBankHandler.BankList)
+			adminBank.POST("/info", theoryBankHandler.BankInfo)
+			adminBank.POST("/import", theoryBankHandler.BankImport)
+			adminBank.GET("/import/template", theoryBankHandler.BankImportTemplate)
 
-		adminKnowledge := adminTheory.Group("/knowledge")
-		adminKnowledge.POST("/add", theoryBankHandler.KnowledgeAdd)
-		adminKnowledge.POST("/edit", theoryBankHandler.KnowledgeEdit)
-		adminKnowledge.POST("/del", theoryBankHandler.KnowledgeDel)
-		adminKnowledge.POST("/list", theoryBankHandler.KnowledgeList)
+			adminKnowledge := adminTheory.Group("/knowledge")
+			adminKnowledge.POST("/add", theoryBankHandler.KnowledgeAdd)
+			adminKnowledge.POST("/edit", theoryBankHandler.KnowledgeEdit)
+			adminKnowledge.POST("/del", theoryBankHandler.KnowledgeDel)
+			adminKnowledge.POST("/list", theoryBankHandler.KnowledgeList)
 
-		adminQuestion := adminTheory.Group("/question")
-		adminQuestion.POST("/add", theoryBankHandler.QuestionAdd)
-		adminQuestion.POST("/edit", theoryBankHandler.QuestionEdit)
-		adminQuestion.POST("/del", theoryBankHandler.QuestionDel)
-		adminQuestion.POST("/list", theoryBankHandler.QuestionList)
-		adminQuestion.POST("/info", theoryBankHandler.QuestionInfo)
+			adminQuestion := adminTheory.Group("/question")
+			adminQuestion.POST("/add", theoryBankHandler.QuestionAdd)
+			adminQuestion.POST("/edit", theoryBankHandler.QuestionEdit)
+			adminQuestion.POST("/del", theoryBankHandler.QuestionDel)
+			adminQuestion.POST("/list", theoryBankHandler.QuestionList)
+			adminQuestion.POST("/info", theoryBankHandler.QuestionInfo)
+		}
+		if deps.TheoryPaperService != nil {
+			adminPaper := adminTheory.Group("/paper")
+			adminPaper.POST("/add", theoryPaperHandler.PaperAdd)
+			adminPaper.POST("/edit", theoryPaperHandler.PaperEdit)
+			adminPaper.POST("/del", theoryPaperHandler.PaperDel)
+			adminPaper.POST("/list", theoryPaperHandler.PaperList)
+			adminPaper.POST("/info", theoryPaperHandler.PaperInfo)
+			adminPaper.POST("/preview", theoryPaperHandler.PaperPreview)
+		}
 	}
 
 	// 学员端路由分组（任意已登录用户）：后续在此挂载扫码直考 resolve、开考/答题/交卷、理论练习
