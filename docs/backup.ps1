@@ -1,7 +1,8 @@
 param(
     [string]$Message = "",
     [switch]$DryRun,
-    [switch]$NoPush
+    [switch]$NoPush,
+    [switch]$Force
 )
 
 $ErrorActionPreference = "Stop"
@@ -144,7 +145,11 @@ if ($hasChanges) {
 # 5. Push to backup remote unless -NoPush is specified
 if (-not $NoPush) {
     Write-Host "[backup] Pushing to $RemoteUrl ($Branch) ..." -ForegroundColor Cyan
-    Invoke-BackupGit push -u origin $Branch
+    if ($Force) {
+        Invoke-BackupGit push -u --force origin $Branch
+    } else {
+        Invoke-BackupGit push -u origin $Branch
+    }
     if ($LASTEXITCODE -ne 0) { throw "git push failed." }
 }
 
