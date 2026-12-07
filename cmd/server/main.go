@@ -38,6 +38,10 @@ func main() {
 	}
 	defer func() { _ = log.Sync() }()
 
+	if cfg.Server.GinMode == "release" && cfg.Auth.IsWeakJWTSecret() {
+		log.Warn("生产模式检测到默认或过短的 jwt_secret，请立即通过配置文件或环境变量 EXAM_THEORY_AUTH_JWT_SECRET 更换强密钥")
+	}
+
 	gormDB, err := db.Open(cfg.Database)
 	if err != nil {
 		log.Fatal("连接数据库失败", zap.Error(err))
@@ -59,12 +63,15 @@ func main() {
 	knowledgeRepo := repo.NewKnowledgeRepo(gormDB)
 	questionRepo := repo.NewQuestionRepo(gormDB)
 	paperRepo := repo.NewPaperRepo(gormDB)
+	examRepo := repo.NewExamRepo(gormDB)
+	examParticipantRepo := repo.NewExamParticipantRepo(gormDB)
+	attemptRepo := repo.NewAttemptRepo(gormDB)
+	practiceRepo := repo.NewPracticeRepo(gormDB)
 	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
 
 	var authenticator port.Authenticator = localJWT
 	var resultSink port.ResultSink = sink.NewNoopResultSink()
 	var fileStore port.FileStore = storage.NewLocalFileStore(cfg.File.StorageDir, cfg.File.PublicPrefix)
-	_ = resultSink // 后续接入答卷交卷/作废 Service 时直接注入
 
 	deptService := service.NewDeptService(txManager, deptRepo, userRepo)
 	userService := service.NewUserService(txManager, userRepo, deptRepo)
@@ -72,6 +79,36 @@ func main() {
 	fileService := service.NewFileService(fileRepo, fileStore)
 	theoryBankService := service.NewTheoryBankService(txManager, bankRepo, knowledgeRepo, questionRepo, fileRepo, fileService)
 	theoryPaperService := service.NewTheoryPaperService(txManager, paperRepo, bankRepo, knowledgeRepo, questionRepo, fileRepo)
+	theoryExamService := service.NewTheoryExamService(
+		txManager,
+		examRepo,
+		examParticipantRepo,
+		paperRepo,
+		bankRepo,
+		knowledgeRepo,
+		questionRepo,
+		fileRepo,
+		userRepo,
+		theoryPaperService,
+		cfg.Server.PublicBaseURL,
+	)
+	theoryAttemptService := service.NewTheoryAttemptService(
+		txManager,
+		examRepo,
+		examParticipantRepo,
+		attemptRepo,
+		resultSink,
+	)
+	theoryPracticeService := service.NewTheoryPracticeService(
+		txManager,
+		practiceRepo,
+		bankRepo,
+		knowledgeRepo,
+		questionRepo,
+		paperRepo,
+		fileRepo,
+		theoryPaperService,
+	)
 
 	if cfg.Mode == config.ModeStandalone {
 		created, err := userRepo.EnsureInitAdmin(
@@ -97,9 +134,33 @@ func main() {
 		UserRegisterService: userRegisterService,
 		DeptService:         deptService,
 		FileService:         fileService,
-		TheoryBankService:   theoryBankService,
-		TheoryPaperService:  theoryPaperService,
+		TheoryBankService:    theoryBankService,
+		TheoryPaperService:   theoryPaperService,
+		TheoryExamService:     theoryExamService,
+		TheoryAttemptService:  theoryAttemptService,
+		TheoryPracticeService: theoryPracticeService,
 	})
+
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	defer bgCancel()
+	go theoryExamService.StartAutoOpenLoop(
+		bgCtx,
+		10*time.Second,
+		func(err error) { log.Warn("自动开放到期考核扫描失败", zap.Error(err)) },
+		func(n int64) { log.Info("已自动开放到达开始时间的考核", zap.Int64("count", n)) },
+	)
+	go theoryAttemptService.StartTimeoutSubmitLoop(
+		bgCtx,
+		10*time.Second,
+		func(err error) { log.Warn("超时自动交卷扫描失败", zap.Error(err)) },
+		func(n int) { log.Info("已自动交卷超时答卷", zap.Int("count", n)) },
+	)
+	go theoryPracticeService.StartTimeoutFinishLoop(
+		bgCtx,
+		10*time.Second,
+		func(err error) { log.Warn("模拟练习超时自动结算扫描失败", zap.Error(err)) },
+		func(n int) { log.Info("已自动结算超时模拟练习", zap.Int("count", n)) },
+	)
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.Server.Port),
@@ -122,6 +183,7 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	bgCancel()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

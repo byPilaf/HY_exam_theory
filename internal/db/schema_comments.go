@@ -190,6 +190,7 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 				"start_at":         "考核开始时间（为空表示不限）",
 				"end_at":           "考核截止时间（为空表示不限）",
 				"is_open":          "是否开放答题（考务手动开关）",
+				"auto_open_done":   "是否已完成到点自动开放（防止手动关闭后被定时任务重复打开）",
 				"external_exam_id": "外部宿主考核 ID（组件模式预留）",
 				"callback_url":     "成绩回调 Webhook 地址（组件模式预留）",
 				"create_at":        "创建时间",

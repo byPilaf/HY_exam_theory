@@ -34,6 +34,39 @@ func (r *UserRepo) GetByID(ctx context.Context, userID string) (*model.User, err
 	return &user, nil
 }
 
+// ListByIDs 批量按主键查询未软删人员列表。
+func (r *UserRepo) ListByIDs(ctx context.Context, userIDs []string) ([]model.User, error) {
+	list := make([]model.User, 0)
+	if len(userIDs) == 0 {
+		return list, nil
+	}
+	if err := r.DB(ctx).Where("user_id IN ? AND delete_at IS NULL", userIDs).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListByIdentityNos 批量按证件号（自动转大写）查询未软删人员列表。
+func (r *UserRepo) ListByIdentityNos(ctx context.Context, identityNos []string) ([]model.User, error) {
+	list := make([]model.User, 0)
+	if len(identityNos) == 0 {
+		return list, nil
+	}
+	upperList := make([]string, 0, len(identityNos))
+	for _, idNo := range identityNos {
+		if u := strings.ToUpper(strings.TrimSpace(idNo)); u != "" {
+			upperList = append(upperList, u)
+		}
+	}
+	if len(upperList) == 0 {
+		return list, nil
+	}
+	if err := r.DB(ctx).Where("identity_no IN ? AND delete_at IS NULL", upperList).Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 // FindForLogin 按账号或证件号（统一按大写匹配）查询未软删用户。
 func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (*model.User, error) {
 	key := strings.TrimSpace(accountOrIdentity)

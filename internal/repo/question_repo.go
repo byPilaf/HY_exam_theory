@@ -101,6 +101,18 @@ func (r *QuestionRepo) ListPoolByBank(ctx context.Context, bankID string) ([]Que
 	return rows, nil
 }
 
+// ListByBank 查询指定题库内全部未软删试题完整记录（按创建时间升序，用于考核冻结随机卷题池）。
+func (r *QuestionRepo) ListByBank(ctx context.Context, bankID string) ([]model.Question, error) {
+	rows := make([]model.Question, 0)
+	if err := r.DB(ctx).
+		Where("bank_id = ? AND delete_at IS NULL", bankID).
+		Order("create_at ASC, question_id ASC").
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // List 按筛选条件分页查询未软删试题列表。
 func (r *QuestionRepo) List(ctx context.Context, filter QuestionListFilter) (*PageResult[model.Question], error) {
 	page, size, offset := filter.PageQuery.Normalize()

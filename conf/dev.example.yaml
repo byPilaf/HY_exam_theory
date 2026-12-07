@@ -10,6 +10,8 @@ server:
   gin_mode: debug # debug | release | test
   read_timeout_sec: 30
   write_timeout_sec: 60
+  public_base_url: "" # 对外访问根地址（可选，如 https://exam.example.com；为空时自动回退为当前请求 Host）
+  # enable_debug_page: true # 可选：显式开关 /debug 联调原型页；未配置时 debug/test 模式开启、release 模式自动关闭
 
 database:
   # postgres（PG 14）| opengauss（OpenGauss 6.0.6 PG兼容模式）| mysql（预留）

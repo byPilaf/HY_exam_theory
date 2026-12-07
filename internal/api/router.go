@@ -24,8 +24,11 @@ type RouterDeps struct {
 	UserRegisterService *service.UserRegisterService // 自助注册与审批业务服务
 	DeptService         *service.DeptService         // 部门树管理业务服务
 	FileService         *service.FileService         // 文件上传业务服务
-	TheoryBankService   *service.TheoryBankService   // 题库/知识点/试题与导入业务服务
-	TheoryPaperService  *service.TheoryPaperService  // 理论试卷模板与预览业务服务
+	TheoryBankService    *service.TheoryBankService    // 题库/知识点/试题与导入业务服务
+	TheoryPaperService   *service.TheoryPaperService   // 理论试卷模板与预览业务服务
+	TheoryExamService     *service.TheoryExamService     // 简化版考核场次、二维码与考生名单业务服务
+	TheoryAttemptService  *service.TheoryAttemptService  // 正式考试答卷、扫码直考、监考收卷与成绩记录业务服务
+	TheoryPracticeService *service.TheoryPracticeService // 学员端理论练习（题库刷题 + 模拟练习）业务服务
 }
 
 // NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
@@ -45,11 +48,13 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 	// 静态上传目录（题图等）
 	r.Static(deps.Config.File.PublicPrefix, deps.Config.File.StorageDir)
 
-	// 轻量级接口联调原型页（零构建单文件静态页）
-	r.StaticFile("/debug", "static/debug/index.html")
-	r.GET("/debug/", func(c *gin.Context) {
-		c.Redirect(http.StatusMovedPermanently, "/debug")
-	})
+	// 轻量级接口联调原型页（零构建单文件静态页；release 模式默认关闭，可通过 server.enable_debug_page 显式控制）
+	if deps.Config.Server.DebugPageEnabled() {
+		r.StaticFile("/debug", "static/debug/index.html")
+		r.GET("/debug/", func(c *gin.Context) {
+			c.Redirect(http.StatusMovedPermanently, "/debug")
+		})
+	}
 
 	// 健康检查
 	r.GET("/health", func(c *gin.Context) {
@@ -69,6 +74,10 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 	fileHandler := NewFileHandler(deps.FileService)
 	theoryBankHandler := NewTheoryBankHandler(deps.TheoryBankService)
 	theoryPaperHandler := NewTheoryPaperHandler(deps.TheoryPaperService)
+	theoryExamHandler := NewTheoryExamHandler(deps.TheoryExamService)
+	theoryRecordHandler := NewTheoryRecordHandler(deps.TheoryAttemptService)
+	studentTheoryHandler := NewStudentTheoryHandler(deps.TheoryAttemptService)
+	studentPracticeHandler := NewStudentPracticeHandler(deps.TheoryPracticeService)
 
 	// 公开认证接口（独立模式登录、自助注册与注册页部门树）
 	if deps.Config.Mode == config.ModeStandalone && deps.LocalJWT != nil {
@@ -117,7 +126,7 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 			adminRegister.POST("/reject", registerHandler.Reject)
 		}
 	}
-	if deps.TheoryBankService != nil || deps.TheoryPaperService != nil {
+	if deps.TheoryBankService != nil || deps.TheoryPaperService != nil || deps.TheoryExamService != nil || deps.TheoryAttemptService != nil {
 		adminTheory := admin.Group("/theory")
 		if deps.TheoryBankService != nil {
 			adminTheory.POST("/meta", theoryBankHandler.Meta)
@@ -153,8 +162,60 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 			adminPaper.POST("/info", theoryPaperHandler.PaperInfo)
 			adminPaper.POST("/preview", theoryPaperHandler.PaperPreview)
 		}
+		if deps.TheoryExamService != nil {
+			adminExam := adminTheory.Group("/exam")
+			adminExam.POST("/add", theoryExamHandler.ExamAdd)
+			adminExam.POST("/edit", theoryExamHandler.ExamEdit)
+			adminExam.POST("/del", theoryExamHandler.ExamDel)
+			adminExam.POST("/list", theoryExamHandler.ExamList)
+			adminExam.POST("/info", theoryExamHandler.ExamInfo)
+			adminExam.POST("/open", theoryExamHandler.ExamOpen)
+			adminExam.POST("/qrcode", theoryExamHandler.ExamQRCode)
+			adminExam.GET("/qrcode/image", theoryExamHandler.ExamQRCodeImage)
+			adminExam.POST("/refresh_code", theoryExamHandler.ExamRefreshCode)
+
+			adminParticipant := adminExam.Group("/participant")
+			adminParticipant.POST("/add", theoryExamHandler.ParticipantAdd)
+			adminParticipant.POST("/del", theoryExamHandler.ParticipantDel)
+			adminParticipant.POST("/list", theoryExamHandler.ParticipantList)
+			adminParticipant.POST("/import", theoryExamHandler.ParticipantImport)
+			adminParticipant.GET("/import/template", theoryExamHandler.ParticipantImportTemplate)
+		}
+		if deps.TheoryAttemptService != nil {
+			adminTheory.POST("/exam/collect", theoryRecordHandler.ExamCollect)
+
+			adminRecord := adminTheory.Group("/record")
+			adminRecord.POST("/list", theoryRecordHandler.RecordList)
+			adminRecord.POST("/info", theoryRecordHandler.RecordInfo)
+			adminRecord.POST("/void", theoryRecordHandler.RecordVoid)
+			adminRecord.POST("/export", theoryRecordHandler.RecordExport)
+			adminRecord.GET("/export", theoryRecordHandler.RecordExport)
+		}
 	}
 
-	// 学员端路由分组（任意已登录用户）：后续在此挂载扫码直考 resolve、开考/答题/交卷、理论练习
-	_ = authed.Group("/student")
+	// 学员端路由分组（任意已登录用户）：扫码直考、考试列表、开考/答题/交卷与理论练习
+	student := authed.Group("/student")
+	if deps.TheoryAttemptService != nil || deps.TheoryPracticeService != nil {
+		studentTheory := student.Group("/theory")
+		if deps.TheoryAttemptService != nil {
+			studentTheory.POST("/meta", studentTheoryHandler.Meta)
+			studentTheory.POST("/exam/resolve", studentTheoryHandler.ExamResolve)
+			studentTheory.POST("/list", studentTheoryHandler.List)
+			studentTheory.POST("/start", studentTheoryHandler.Start)
+			studentTheory.POST("/info", studentTheoryHandler.Info)
+			studentTheory.POST("/answer", studentTheoryHandler.Answer)
+			studentTheory.POST("/submit", studentTheoryHandler.Submit)
+		}
+		if deps.TheoryPracticeService != nil {
+			studentPractice := studentTheory.Group("/practice")
+			studentPractice.POST("/options", studentPracticeHandler.Options)
+			studentPractice.POST("/knowledge", studentPracticeHandler.Knowledge)
+			studentPractice.POST("/bank/start", studentPracticeHandler.BankStart)
+			studentPractice.POST("/mock/start", studentPracticeHandler.MockStart)
+			studentPractice.POST("/info", studentPracticeHandler.Info)
+			studentPractice.POST("/answer", studentPracticeHandler.Answer)
+			studentPractice.POST("/finish", studentPracticeHandler.Finish)
+			studentPractice.POST("/list", studentPracticeHandler.List)
+		}
+	}
 }

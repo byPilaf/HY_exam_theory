@@ -264,7 +264,9 @@
     .btn-sm { min-height: 30px; }
 
     #qFilterType, #qFilterScore, #qFilterKeyword, #userKeyword, #userRoleFilter, #newKnowledgeName,
-    #paperBankFilter, #paperModeFilter, #paperScaleFilter, #paperKeyword {
+    #paperBankFilter, #paperModeFilter, #paperScaleFilter, #paperKeyword,
+    #examPaperFilter, #examAccessFilter, #examOpenFilter, #examKeyword, #epKeyword,
+    #recExamFilter, #recStatusFilter, #recSubmitFilter, #recLevelFilter, #recKeyword, #stuEntryCode {
       width: 100% !important; flex: 1 1 140px;
     }
     .q-opts { grid-template-columns: 1fr; }
@@ -298,10 +300,14 @@
     <span class="brand-sub">联调原型台</span>
   </div>
   <nav id="mainNav" class="nav hidden">
-    <button class="nav-btn active" data-tab="theory" onclick="switchTab('theory')">题库与试题</button>
-    <button class="nav-btn" data-tab="papers" onclick="switchTab('papers')">试卷管理</button>
-    <button class="nav-btn" data-tab="users" onclick="switchTab('users')">人员与部门</button>
-    <button class="nav-btn" data-tab="register" onclick="switchTab('register')">注册审批</button>
+    <button class="nav-btn active" data-tab="theory" data-admin="1" onclick="switchTab('theory')">题库与试题</button>
+    <button class="nav-btn" data-tab="papers" data-admin="1" onclick="switchTab('papers')">试卷管理</button>
+    <button class="nav-btn" data-tab="exams" data-admin="1" onclick="switchTab('exams')">考核管理</button>
+    <button class="nav-btn" data-tab="records" data-admin="1" onclick="switchTab('records')">成绩与答卷</button>
+    <button class="nav-btn" data-tab="users" data-admin="1" onclick="switchTab('users')">人员与部门</button>
+    <button class="nav-btn" data-tab="register" data-admin="1" onclick="switchTab('register')">注册审批</button>
+    <button class="nav-btn" data-tab="student" onclick="switchTab('student')">我的考试</button>
+    <button class="nav-btn" data-tab="practice" onclick="switchTab('practice')">理论练习</button>
   </nav>
   <div class="user-bar">
     <span id="healthBadge" class="badge b-slate">检测服务中...</span>
@@ -551,7 +557,242 @@
     </div>
   </section>
 
-  <!-- TAB 3: 注册审批 -->
+  <!-- TAB 3: 考核场次、考生名单与二维码 -->
+  <section id="pane-exams" class="hidden">
+    <div class="card">
+      <div class="card-hd">
+        <div class="card-title">理论考核场次管理（直绑试卷快照 · 二维码扫码直考）</div>
+        <div class="row-wrap">
+          <button class="btn btn-primary btn-sm" onclick="openExamModal()">+ 新建考核</button>
+          <button class="btn btn-sm" onclick="loadExams(state.ePage)">刷新</button>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="row-wrap" style="margin-bottom:12px;">
+          <select id="examPaperFilter" class="select" style="width:200px;" onchange="loadExams(1)">
+            <option value="">全部试卷</option>
+          </select>
+          <select id="examAccessFilter" class="select" style="width:140px;" onchange="loadExams(1)">
+            <option value="">全部准入模式</option>
+            <option value="whitelist">仅名单内考生</option>
+            <option value="open">扫码即考</option>
+          </select>
+          <select id="examOpenFilter" class="select" style="width:120px;" onchange="loadExams(1)">
+            <option value="">全部开关</option>
+            <option value="true">开放中</option>
+            <option value="false">已关闭</option>
+          </select>
+          <input id="examKeyword" class="input" style="width:220px;" placeholder="搜索考核名称 / 说明 / 短码..." onkeydown="if(event.key==='Enter')loadExams(1)">
+          <button class="btn btn-sm" onclick="loadExams(1)">搜索</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>考核名称</th>
+                <th>冻结试卷快照</th>
+                <th>准入与时间窗</th>
+                <th>扫码入口短码</th>
+                <th>名单 / 答卷</th>
+                <th>开放开关</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="examTableBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+          </table>
+        </div>
+        <div id="examPager" class="row" style="justify-content:flex-end;margin-top:12px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: 成绩与答卷记录（管理端） -->
+  <section id="pane-records" class="hidden">
+    <div class="card">
+      <div class="card-hd">
+        <div class="card-title">正式考试成绩与答卷记录</div>
+        <div class="row-wrap">
+          <a id="recExportLink" class="btn btn-soft btn-sm" href="#" target="_blank" onclick="syncRecordExportHref()">导出 Excel 成绩单</a>
+          <button class="btn btn-sm" onclick="loadRecords(state.recPage)">刷新</button>
+        </div>
+      </div>
+      <div class="card-bd">
+        <div class="row-wrap" style="margin-bottom:12px;">
+          <select id="recExamFilter" class="select" style="width:200px;" onchange="loadRecords(1)">
+            <option value="">全部考核场次</option>
+          </select>
+          <select id="recStatusFilter" class="select" style="width:120px;" onchange="loadRecords(1)">
+            <option value="0">全部状态</option>
+            <option value="1">进行中</option>
+            <option value="2">已交卷</option>
+            <option value="3">已作废</option>
+          </select>
+          <select id="recSubmitFilter" class="select" style="width:130px;" onchange="loadRecords(1)">
+            <option value="0">全部交卷方式</option>
+            <option value="1">学员交卷</option>
+            <option value="2">超时自动交卷</option>
+            <option value="3">监考收卷</option>
+          </select>
+          <select id="recLevelFilter" class="select" style="width:120px;" onchange="loadRecords(1)">
+            <option value="">全部等级</option>
+            <option value="excellent">优秀</option>
+            <option value="good">良好</option>
+            <option value="pass">及格</option>
+            <option value="fail">不及格</option>
+            <option value="qualified">合格</option>
+            <option value="unqualified">不合格</option>
+          </select>
+          <input id="recKeyword" class="input" style="width:220px;" placeholder="搜索姓名 / 证件号 / 考号 / 部门 / 考核..." onkeydown="if(event.key==='Enter')loadRecords(1)">
+          <button class="btn btn-sm" onclick="loadRecords(1)">查询</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>考核与试卷</th>
+                <th>考生快照</th>
+                <th>答卷状态</th>
+                <th>交卷方式</th>
+                <th>得分 / 等级</th>
+                <th>开考与交卷时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="recTableBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+          </table>
+        </div>
+        <div id="recPager" class="row" style="justify-content:flex-end;margin-top:12px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 5: 学员端我的考试与扫码直考 -->
+  <section id="pane-student" class="hidden">
+    <div style="display:flex;flex-direction:column;gap:14px;">
+      <!-- 扫码入口短码解析卡片 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">扫码直考入口（模拟扫码 / 输入短码）</div>
+          <span class="muted">支持直接粘贴二维码链接或 12 位 entry_code</span>
+        </div>
+        <div class="card-bd">
+          <div class="row-wrap">
+            <input id="stuEntryCode" class="input" style="width:320px;" placeholder="请输入 12 位短码或完整扫码链接..." onkeydown="if(event.key==='Enter')resolveStudentExam()">
+            <button class="btn btn-primary btn-sm" onclick="resolveStudentExam()">解析进入</button>
+          </div>
+          <div id="stuResolveBox" class="hidden" style="margin-top:12px;"></div>
+        </div>
+      </div>
+
+      <!-- 我的考核列表 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">我的理论考核列表</div>
+          <button class="btn btn-sm" onclick="loadStudentExams()">刷新</button>
+        </div>
+        <div class="card-bd">
+          <div id="stuExamList"><div class="empty">加载中...</div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB: 学员端理论练习（题库刷题 + 模拟考试） -->
+  <section id="pane-practice" class="hidden">
+    <div style="display:flex;flex-direction:column;gap:16px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+        <!-- 题库刷题配置卡 -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">题库刷题练习</div>
+            <button class="btn btn-sm" onclick="loadPracticeOptions()">刷新选项</button>
+          </div>
+          <div class="card-bd" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field" style="margin:0;">
+              <label>选择题库 *</label>
+              <select id="pracBankSelect" class="select" onchange="loadPracticeKnowledge()"></select>
+            </div>
+            <div class="field" style="margin:0;">
+              <label>筛选题型（不勾选表示全部题型）</label>
+              <div class="row-wrap" style="gap:10px;padding:4px 0;">
+                <label class="row" style="gap:4px;font-weight:400;"><input type="checkbox" name="pracType" value="1"> 判断题</label>
+                <label class="row" style="gap:4px;font-weight:400;"><input type="checkbox" name="pracType" value="2"> 单选题</label>
+                <label class="row" style="gap:4px;font-weight:400;"><input type="checkbox" name="pracType" value="3"> 多选题</label>
+                <label class="row" style="gap:4px;font-weight:400;"><input type="checkbox" name="pracType" value="4"> 填空题</label>
+              </div>
+            </div>
+            <div class="field" style="margin:0;">
+              <label>筛选知识点（不勾选表示全部知识点）</label>
+              <div id="pracKnowledgeBox" class="row-wrap" style="gap:8px;max-height:110px;overflow:auto;padding:6px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">
+                <span class="muted">请先选择题库</span>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+              <div class="field" style="margin:0;">
+                <label>出题顺序</label>
+                <select id="pracOrder" class="select">
+                  <option value="random">随机出题</option>
+                  <option value="sequence">顺序出题</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0;">
+                <label>抽题数量（0=全部，上限200）</label>
+                <input id="pracCount" type="number" class="input" min="0" max="200" value="20">
+              </div>
+            </div>
+            <div>
+              <button class="btn btn-primary btn-sm" onclick="startBankPractice()">开始题库刷题</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 模拟考试试卷列表卡 -->
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">模拟考试（按试卷模板）</div>
+            <span class="muted" style="font-size:12px;">独立于正式考核，交卷统一判分评级</span>
+          </div>
+          <div class="card-bd">
+            <div id="pracPaperList" style="display:flex;flex-direction:column;gap:10px;max-height:330px;overflow:auto;">
+              <div class="empty">加载中...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 个人练习历史 -->
+      <div class="card">
+        <div class="card-hd">
+          <div class="card-title">我的理论练习历史</div>
+          <div class="row">
+            <select id="pracFilterType" class="select" style="width:120px;" onchange="loadPracticeList(1)">
+              <option value="0">全部类型</option>
+              <option value="1">题库练习</option>
+              <option value="2">模拟练习</option>
+            </select>
+            <select id="pracFilterStatus" class="select" style="width:120px;" onchange="loadPracticeList(1)">
+              <option value="0">全部状态</option>
+              <option value="1">进行中</option>
+              <option value="2">已完成</option>
+            </select>
+            <button class="btn btn-sm" onclick="loadPracticeList(1)">刷新</button>
+          </div>
+        </div>
+        <div class="card-bd">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>类型</th><th>题库 / 试卷</th><th>状态</th><th>进度 / 正确率</th><th>模拟成绩 / 等级</th><th>开始时间</th><th>操作</th></tr>
+              </thead>
+              <tbody id="pracHistoryBody"><tr><td colspan="7" class="empty">加载中...</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: 注册审批 -->
   <section id="pane-register" class="hidden">
     <div class="card">
       <div class="card-hd">
@@ -579,6 +820,32 @@
     </div>
   </section>
 </main>
+
+<!-- 弹窗：理论练习答题 / 复盘 -->
+<div id="practiceModal" class="modal-mask">
+  <div class="modal" style="max-width:860px;max-height:90vh;display:flex;flex-direction:column;">
+    <div class="modal-hd">
+      <div class="row-wrap" style="gap:8px;">
+        <span id="pmTitle">理论练习</span>
+        <span id="pmTypeBadge" class="badge b-blue">题库练习</span>
+        <span id="pmStatusBadge" class="badge b-emerald">进行中</span>
+      </div>
+      <div class="row" style="gap:8px;">
+        <span id="pmTimer" class="badge b-amber hidden">00:00</span>
+        <span id="pmProgress" class="badge b-slate">已答 0 / 0</span>
+        <button class="btn btn-sm" onclick="closePracticeModal()">✕</button>
+      </div>
+    </div>
+    <div id="pmBody" class="modal-bd" style="overflow:auto;flex:1;display:flex;flex-direction:column;gap:12px;"></div>
+    <div class="modal-ft" style="justify-content:space-between;">
+      <div id="pmFooterInfo" class="muted" style="font-size:12px;"></div>
+      <div class="row">
+        <button class="btn btn-sm" onclick="closePracticeModal()">关闭</button>
+        <button id="pmFinishBtn" class="btn btn-primary btn-sm" onclick="finishCurrentPractice()">结束练习</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <!-- 弹窗：新建/编辑题库 -->
 <div id="bankModal" class="modal-mask">
@@ -873,6 +1140,237 @@
   </div>
 </div>
 
+<!-- 弹窗：新建 / 编辑考核场次 -->
+<div id="examModal" class="modal-mask">
+  <div class="modal" style="max-width:600px;">
+    <div class="modal-hd"><span id="emTitle">新建考核场次</span><button class="btn btn-sm" onclick="closeModal('examModal')">✕</button></div>
+    <form onsubmit="saveExam(event)">
+      <input type="hidden" id="emExamId">
+      <div class="modal-bd">
+        <div class="field">
+          <label>考核名称 *</label>
+          <input id="emName" class="input" required maxlength="120" placeholder="如：2026年第一季度理论考核">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>绑定试卷 * <span id="emPaperLockHint" class="muted"></span></label>
+            <select id="emPaperId" class="select" required></select>
+          </div>
+          <div class="field">
+            <label>准入模式 *</label>
+            <select id="emAccessMode" class="select">
+              <option value="whitelist">仅名单内考生（whitelist）</option>
+              <option value="open">扫码即考（open，预留）</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>开始时间（留空不限）</label>
+            <input id="emStartAt" type="datetime-local" step="1" class="input" oninput="onExamTimeChange()">
+          </div>
+          <div class="field">
+            <label>截止时间（留空不限）</label>
+            <input id="emEndAt" type="datetime-local" step="1" class="input" oninput="onExamTimeChange()">
+          </div>
+        </div>
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input id="emIsOpen" type="checkbox" checked onchange="state.examOpenTouched = true">
+            <span id="emIsOpenLabel">立即开放答题（可随时在列表页一键开关）</span>
+          </label>
+          <div id="emOpenHint" class="muted" style="margin-top:4px;">不限开始时间：默认立即开放答题</div>
+        </div>
+        <div class="field">
+          <label>考核说明 / 考场须知（选填）</label>
+          <textarea id="emDescription" class="textarea" maxlength="1000" placeholder="如：请使用本人账号扫码登录参加考核，交卷后不可修改"></textarea>
+        </div>
+      </div>
+      <div class="modal-ft">
+        <button type="button" class="btn" onclick="closeModal('examModal')">取消</button>
+        <button id="emSubmitBtn" type="submit" class="btn btn-primary">创建考核并冻结试卷</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 弹窗：考核扫码二维码 -->
+<div id="examQRModal" class="modal-mask">
+  <div class="modal" style="max-width:460px;">
+    <div class="modal-hd"><span id="eqrTitle">考核扫码二维码</span><button class="btn btn-sm" onclick="closeModal('examQRModal')">✕</button></div>
+    <div class="modal-bd" style="text-align:center;">
+      <div id="eqrImgWrap" style="padding:14px;background:#f8fafc;border:1px solid var(--border);border-radius:12px;display:inline-block;margin-bottom:12px;">
+        <img id="eqrImg" alt="考核二维码" style="width:240px;height:240px;display:block;border-radius:6px;">
+      </div>
+      <div class="row-wrap" style="justify-content:center;margin-bottom:10px;">
+        <span class="badge b-blue" style="font-size:13px;padding:4px 12px;">短码：<b id="eqrCode">-</b></span>
+      </div>
+      <div class="field" style="text-align:left;">
+        <label>扫码直达链接（join_url）</label>
+        <div class="row">
+          <input id="eqrUrl" class="input" readonly>
+          <button type="button" class="btn btn-soft btn-sm" onclick="copyExamQRUrl()">复制</button>
+        </div>
+      </div>
+      <div class="muted" style="text-align:left;margin-top:4px;">相对路由：<code id="eqrPath">-</code></div>
+    </div>
+    <div class="modal-ft" style="justify-content:space-between;">
+      <button type="button" class="btn btn-danger btn-sm" onclick="refreshExamCodeInModal()">刷新短码（作废旧码）</button>
+      <div class="row">
+        <a id="eqrDownloadLink" class="btn btn-soft btn-sm" href="#" target="_blank">下载 PNG</a>
+        <button type="button" class="btn btn-sm" onclick="closeModal('examQRModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 弹窗：考生名单快照管理 -->
+<div id="examParticipantModal" class="modal-mask">
+  <div class="modal" style="max-width:900px;">
+    <div class="modal-hd">
+      <div class="row-wrap">
+        <span id="epModalTitle">考生名单管理</span>
+        <span id="epTotalBadge" class="badge b-blue">0 人</span>
+      </div>
+      <button class="btn btn-sm" onclick="closeModal('examParticipantModal')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <!-- 顶部操作栏 -->
+      <div class="row-wrap" style="justify-content:space-between;margin-bottom:12px;">
+        <div class="row-wrap">
+          <input id="epKeyword" class="input" style="width:220px;" placeholder="搜索姓名 / 证件号 / 考号 / 部门" onkeydown="if(event.key==='Enter')loadExamParticipants(1)">
+          <button class="btn btn-sm" onclick="loadExamParticipants(1)">查询</button>
+          <button id="epBatchDelBtn" class="btn btn-danger btn-sm hidden" onclick="batchDeleteParticipants()">批量移除 (<span id="epSelCount">0</span>)</button>
+        </div>
+        <div class="row-wrap">
+          <button class="btn btn-primary btn-sm" onclick="toggleParticipantPanel('pick')">+ 从人员库勾选</button>
+          <button class="btn btn-soft btn-sm" onclick="toggleParticipantPanel('manual')">+ 手工录入</button>
+          <button class="btn btn-soft btn-sm" onclick="toggleParticipantPanel('import')">Excel 导入</button>
+        </div>
+      </div>
+
+      <!-- 子面板 A：从人员库勾选 -->
+      <div id="epPanelPick" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:10px;background:#fafcff;margin-bottom:12px;">
+        <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+          <div class="row-wrap">
+            <strong style="font-size:13px;">从系统人员库勾选考生</strong>
+            <input id="epPickKeyword" class="input" style="width:200px;padding:5px 9px;" placeholder="姓名 / 账号 / 证件号..." onkeydown="if(event.key==='Enter')searchUsersForExam()">
+            <button class="btn btn-sm" onclick="searchUsersForExam()">搜索</button>
+          </div>
+          <div class="row-wrap">
+            <button class="btn btn-primary btn-sm" onclick="submitPickUsers()">确认加入已选 (<span id="epPickCount">0</span>)</button>
+            <button class="btn btn-sm" onclick="toggleParticipantPanel('')">收起</button>
+          </div>
+        </div>
+        <div id="epPickUserList" style="max-height:190px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;background:#fff;padding:6px;"></div>
+      </div>
+
+      <!-- 子面板 B：手工录入单个考生 -->
+      <div id="epPanelManual" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:10px;background:#fafcff;margin-bottom:12px;">
+        <form onsubmit="submitManualParticipant(event)">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:8px;">
+            <strong style="font-size:13px;">手工添加考生快照（若证件号命中系统人员将自动关联）</strong>
+            <button type="button" class="btn btn-sm" onclick="toggleParticipantPanel('')">收起</button>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>姓名 *</label><input id="epmName" class="input" required placeholder="张三"></div>
+            <div class="field"><label>证件号 / 工号 *</label><input id="epmIdNo" class="input" required placeholder="自动转大写"></div>
+            <div class="field"><label>考号（选填，默认证件号）</label><input id="epmCode" class="input" placeholder="2026001"></div>
+            <div class="field"><label>所属部门 / 单位（选填）</label><input id="epmDept" class="input" placeholder="一中队"></div>
+          </div>
+          <div class="row" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary btn-sm">加入本场名单</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 子面板 C：Excel 批量导入 -->
+      <div id="epPanelImport" class="hidden" style="padding:12px;border:1px solid var(--border);border-radius:10px;background:#fafcff;margin-bottom:12px;">
+        <form onsubmit="submitParticipantImport(event)">
+          <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
+            <strong style="font-size:13px;">Excel 批量导入本场考生名单</strong>
+            <div class="row-wrap">
+              <a id="downloadParticipantTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/exam/participant/import/template" target="_blank">下载名单模板</a>
+              <button type="button" class="btn btn-sm" onclick="toggleParticipantPanel('')">收起</button>
+            </div>
+          </div>
+          <div class="row-wrap">
+            <input id="epiFile" type="file" accept=".xlsx" class="input" style="flex:1;min-width:220px;" required>
+            <button type="submit" class="btn btn-primary btn-sm">上传导入</button>
+          </div>
+          <div id="epiResultBox" class="hidden" style="margin-top:10px;"></div>
+        </form>
+      </div>
+
+      <!-- 考生名单表格 -->
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;"><input type="checkbox" id="epCheckAll" onchange="toggleAllParticipants(this.checked)"></th>
+              <th>姓名</th>
+              <th>证件号</th>
+              <th>考号</th>
+              <th>部门快照</th>
+              <th>账号关联</th>
+              <th>答卷状态</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="epTableBody"><tr><td colspan="8" class="empty">加载中...</td></tr></tbody>
+        </table>
+      </div>
+      <div id="epPager" class="row" style="justify-content:flex-end;margin-top:12px;"></div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn" onclick="closeModal('examParticipantModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 弹窗：管理端答卷逐题详情 -->
+<div id="recordDetailModal" class="modal-mask">
+  <div class="modal" style="max-width:820px;">
+    <div class="modal-hd">
+      <span id="rdTitle">答卷详情</span>
+      <button class="btn btn-sm" onclick="closeModal('recordDetailModal')">✕</button>
+    </div>
+    <div class="modal-bd">
+      <div id="rdMeta" class="row-wrap" style="margin-bottom:10px;"></div>
+      <div id="rdVoidBox" class="hidden" style="padding:8px 12px;border-radius:8px;background:var(--danger-soft);color:var(--danger);font-size:12px;margin-bottom:12px;"></div>
+      <div id="rdQuestionList"></div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn" onclick="closeModal('recordDetailModal')">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 弹窗：学员端在线答题 / 成绩查看 -->
+<div id="studentAttemptModal" class="modal-mask">
+  <div class="modal" style="max-width:860px;">
+    <div class="modal-hd">
+      <div>
+        <span id="saTitle">在线答题</span>
+        <span id="saStatusBadge" class="badge b-blue" style="margin-left:6px;">进行中</span>
+      </div>
+      <div class="row-wrap">
+        <span id="saProgress" class="badge b-slate">已答 0 / 0</span>
+        <span id="saCountdown" class="badge b-amber">不限时</span>
+        <button id="saSubmitBtn" class="btn btn-primary btn-sm" onclick="submitStudentAttempt()">立即交卷</button>
+        <button class="btn btn-sm" onclick="closeStudentAttemptModal()">✕</button>
+      </div>
+    </div>
+    <div class="modal-bd">
+      <div id="saResultBanner" class="hidden" style="padding:12px 14px;border-radius:10px;background:var(--primary-soft);border:1px solid #bfdbfe;margin-bottom:14px;"></div>
+      <div id="saQuestionList"></div>
+    </div>
+    <div class="modal-ft">
+      <button type="button" class="btn" onclick="closeStudentAttemptModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
 <!-- 底部 API 监视器 -->
 <button class="drawer-toggle" onclick="toggleDrawer()">
   <span>API 日志</span>
@@ -911,6 +1409,23 @@ const state = {
   paperFixedSelected: [], // [{question_id, score, stem, question_type, default_score}]
   paperRules: [], // [{question_type, knowledge_ids, default_scores, pick_count, score_each}]
   previewPaperId: '',
+  ePage: 1,
+  exams: [],
+  examPapers: [],
+  curExamId: '',
+  curExamTitle: '',
+  curQRExamId: '',
+  examOpenTouched: false,
+  epPage: 1,
+  epList: [],
+  epSelectedIds: new Set(),
+  epPickUsers: [],
+  epPickSelected: new Set(),
+  recPage: 1,
+  recExams: [],
+  curAttempt: null,
+  attemptTimer: null,
+  attemptRemaining: 0,
   logs: [],
 };
 
@@ -1038,7 +1553,34 @@ function enterApp(user) {
   // 更新带 token 的模板下载链接
   document.getElementById('downloadBankTplLink').href = '/api/admin/theory/bank/import/template?token=' + encodeURIComponent(state.token);
   document.getElementById('downloadUserTplLink').href = '/api/admin/user/import/template?token=' + encodeURIComponent(state.token);
-  loadBanks();
+  document.getElementById('downloadParticipantTplLink').href = '/api/admin/theory/exam/participant/import/template?token=' + encodeURIComponent(state.token);
+
+  const isAdmin = (user.roles || []).some(r => r === 'admin' || r === 'manager');
+  document.querySelectorAll('#mainNav .nav-btn[data-admin="1"]').forEach(btn => {
+    btn.classList.toggle('hidden', !isAdmin);
+  });
+
+  // 识别 URL hash 中的扫码直考短码（如 /debug#/exam/join/ABCD2345EFGH）
+  const joinCode = extractJoinCodeFromLocation();
+  if (joinCode) {
+    switchTab('student');
+    document.getElementById('stuEntryCode').value = joinCode;
+    resolveStudentExam();
+    return;
+  }
+  if (!isAdmin) {
+    switchTab('student');
+  } else {
+    switchTab('theory');
+  }
+}
+
+function extractJoinCodeFromLocation() {
+  const qs = new URLSearchParams(window.location.search || '');
+  const qCode = (qs.get('entry_code') || '').trim();
+  if (qCode) return qCode.toUpperCase();
+  const m = (window.location.hash || '').match(/\/exam\/join\/([A-Za-z0-9]+)/i);
+  return m ? m[1].toUpperCase() : '';
 }
 
 function switchAuthTab(mode) {
@@ -1096,13 +1638,17 @@ function logout() {
 
 function switchTab(tab) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  ['theory', 'papers', 'users', 'register'].forEach(id => {
+  ['theory', 'papers', 'exams', 'records', 'users', 'register', 'student', 'practice'].forEach(id => {
     document.getElementById('pane-' + id).classList.toggle('hidden', id !== tab);
   });
   if (tab === 'theory') loadBanks();
   if (tab === 'papers') initPapersTab();
+  if (tab === 'exams') initExamsTab();
+  if (tab === 'records') initRecordsTab();
   if (tab === 'users') { loadDeptTree(); loadUsers(1); }
   if (tab === 'register') loadRegisters();
+  if (tab === 'student') loadStudentExams();
+  if (tab === 'practice') initPracticeTab();
 }
 
 // ---------- 题库、知识点与试题 ----------
@@ -2374,6 +2920,1258 @@ async function previewPaper(paperID) {
     </div>`;
   }).join('');
   openModal('paperPreviewModal');
+}
+
+// ---------- Phase 4: 简化版考核场次、考生名单与二维码 ----------
+
+async function initExamsTab() {
+  const res = await api('/api/admin/theory/paper/list', { page: 1, page_size: 200 });
+  if (res.code === 1) {
+    state.examPapers = (res.data && res.data.list) || [];
+  }
+  const sel = document.getElementById('examPaperFilter');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">全部试卷</option>' +
+    state.examPapers.map(p => `<option value="${esc(p.paper_id)}">${esc(p.paper_name)}（${p.paper_mode_name} · ${p.question_count}题）</option>`).join('');
+  if (prev) sel.value = prev;
+  loadExams(1);
+}
+
+function toDatetimeLocalValue(str) {
+  if (!str) return '';
+  return str.replace(' ', 'T').slice(0, 19);
+}
+
+function fromDatetimeLocalValue(val) {
+  if (!val) return '';
+  const cleaned = val.replace('T', ' ').trim();
+  return cleaned.length === 16 ? cleaned + ':00' : cleaned;
+}
+
+async function loadExams(page = 1) {
+  state.ePage = page;
+  const openVal = document.getElementById('examOpenFilter').value;
+  const payload = {
+    keyword: document.getElementById('examKeyword').value.trim(),
+    paper_id: document.getElementById('examPaperFilter').value,
+    access_mode: document.getElementById('examAccessFilter').value,
+    page,
+    page_size: 15,
+  };
+  if (openVal === 'true') payload.is_open = true;
+  if (openVal === 'false') payload.is_open = false;
+
+  const res = await api('/api/admin/theory/exam/list', payload);
+  if (res.code !== 1) return toast(res.message || '加载考核列表失败', true);
+  const { list = [], total = 0, page_size = 15 } = res.data || {};
+  state.exams = list;
+  const tbody = document.getElementById('examTableBody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无考核场次，点击右上角「+ 新建考核」开始</td></tr>';
+  } else {
+    tbody.innerHTML = list.map(ex => {
+      const timeRange = (ex.start_at || ex.end_at)
+        ? `${ex.start_at || '不限'} ~ ${ex.end_at || '不限'}`
+        : '不限时间窗';
+      const snap = ex.paper_summary || {};
+      const snapTip = `冻结题池 ${snap.frozen_question_count || 0} 题`;
+      return `<tr>
+        <td>
+          <div style="font-weight:600;">${esc(ex.title)}</div>
+          ${ex.description ? `<div class="muted" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(ex.description)}">${esc(ex.description)}</div>` : ''}
+        </td>
+        <td>
+          <div style="font-weight:500;">${esc(ex.paper_name || '-')}</div>
+          <div class="row-wrap" style="gap:4px;margin-top:3px;">
+            <span class="badge ${ex.paper_mode === 1 ? 'b-blue' : 'b-indigo'}">${esc(ex.paper_mode_name || '-')}</span>
+            <span class="muted">${ex.question_count}题 / ${ex.total_score}分 / ${formatDuration(ex.duration_seconds)}</span>
+          </div>
+          <div class="muted" style="font-size:11px;">${snapTip}</div>
+        </td>
+        <td>
+          <span class="badge ${ex.access_mode === 'open' ? 'b-amber' : 'b-slate'}">${esc(ex.access_mode_name)}</span>
+          <div class="muted" style="margin-top:4px;font-size:11px;">${esc(timeRange)}</div>
+        </td>
+        <td>
+          <code style="font-weight:700;color:var(--primary);letter-spacing:.5px;">${esc(ex.entry_code)}</code>
+        </td>
+        <td>
+          <div class="row-wrap" style="gap:4px;">
+            <span class="badge b-blue">名单 ${ex.participant_count}</span>
+            <span class="badge b-amber">进行中 ${ex.running_count}</span>
+            <span class="badge b-emerald">已交卷 ${ex.submitted_count}</span>
+          </div>
+        </td>
+        <td>
+          <button class="btn btn-sm ${ex.is_open ? 'btn-success' : ''}" onclick="toggleExamOpen('${ex.exam_id}', ${!ex.is_open})">
+            ${ex.is_open ? '开放中' : '已关闭'}
+          </button>
+        </td>
+        <td>
+          <div class="row-wrap" style="gap:4px;">
+            <button class="btn btn-soft btn-sm" onclick="openExamQRModal('${ex.exam_id}')">二维码</button>
+            <button class="btn btn-soft btn-sm" onclick="openExamParticipants('${ex.exam_id}','${esc(ex.title)}')">名单</button>
+            ${ex.running_count > 0 ? `<button class="btn btn-danger btn-sm" onclick="collectExam('${ex.exam_id}','${esc(ex.title)}', ${ex.running_count})">收卷(${ex.running_count})</button>` : ''}
+            <button class="btn btn-sm" onclick="openExamModal('${ex.exam_id}')">编辑</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteExam('${ex.exam_id}','${esc(ex.title)}')">删除</button>
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+  const totalPages = Math.max(1, Math.ceil(total / page_size));
+  document.getElementById('examPager').innerHTML = `
+    <span class="muted">共 ${total} 场考核</span>
+    <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="loadExams(${page - 1})">上一页</button>
+    <span class="muted">${page} / ${totalPages}</span>
+    <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="loadExams(${page + 1})">下一页</button>
+  `;
+}
+
+async function openExamModal(examID = '') {
+  const pRes = await api('/api/admin/theory/paper/list', { page: 1, page_size: 200 });
+  if (pRes.code === 1) {
+    state.examPapers = (pRes.data && pRes.data.list) || [];
+  }
+  if (!state.examPapers.length) {
+    return toast('请先在「试卷管理」中创建至少一份试卷', true);
+  }
+  const pSel = document.getElementById('emPaperId');
+  pSel.innerHTML = state.examPapers.map(p =>
+    `<option value="${esc(p.paper_id)}">${esc(p.paper_name)}（${esc(p.paper_mode_name)} · ${p.question_count}题 · ${p.total_score}分）</option>`
+  ).join('');
+
+  document.getElementById('emExamId').value = examID;
+  document.getElementById('emTitle').textContent = examID ? '编辑考核场次' : '新建考核场次';
+  document.getElementById('emSubmitBtn').textContent = examID ? '保存修改' : '创建考核并冻结试卷';
+  document.getElementById('emPaperLockHint').textContent = '';
+  pSel.disabled = false;
+
+  if (!examID) {
+    state.examOpenTouched = false;
+    document.getElementById('emName').value = '';
+    document.getElementById('emDescription').value = '';
+    pSel.value = document.getElementById('examPaperFilter').value || state.examPapers[0].paper_id;
+    document.getElementById('emAccessMode').value = 'whitelist';
+    document.getElementById('emStartAt').value = '';
+    document.getElementById('emEndAt').value = '';
+    document.getElementById('emIsOpen').checked = true;
+    onExamTimeChange();
+    openModal('examModal');
+    return;
+  }
+
+  state.examOpenTouched = true;
+  const infoRes = await api('/api/admin/theory/exam/info', { exam_id: examID });
+  if (infoRes.code !== 1) return toast(infoRes.message || '加载考核详情失败', true);
+  const ex = infoRes.data;
+  document.getElementById('emName').value = ex.title || '';
+  document.getElementById('emDescription').value = ex.description || '';
+  if (!state.examPapers.some(p => p.paper_id === ex.paper_id)) {
+    pSel.insertAdjacentHTML('afterbegin', `<option value="${esc(ex.paper_id)}">${esc(ex.paper_name || ex.paper_id)}（已冻结原卷）</option>`);
+  }
+  pSel.value = ex.paper_id;
+  if (!ex.can_change_paper) {
+    pSel.disabled = true;
+    document.getElementById('emPaperLockHint').textContent = '（已有答卷，禁止更换）';
+  }
+  document.getElementById('emAccessMode').value = ex.access_mode || 'whitelist';
+  document.getElementById('emStartAt').value = toDatetimeLocalValue(ex.start_at);
+  document.getElementById('emEndAt').value = toDatetimeLocalValue(ex.end_at);
+  document.getElementById('emIsOpen').checked = !!ex.is_open;
+  onExamTimeChange();
+  openModal('examModal');
+}
+
+function onExamTimeChange() {
+  const startRaw = document.getElementById('emStartAt').value;
+  const endRaw = document.getElementById('emEndAt').value;
+  const hint = document.getElementById('emOpenHint');
+  const openBox = document.getElementById('emIsOpen');
+  const now = Date.now();
+  const startMs = startRaw ? new Date(startRaw).getTime() : NaN;
+  const endMs = endRaw ? new Date(endRaw).getTime() : NaN;
+
+  if (!Number.isNaN(startMs) && now < startMs) {
+    hint.textContent = '未到开始时间：默认暂不开放，到达开始时间后后台将自动开放答题';
+    if (!state.examOpenTouched) openBox.checked = false;
+  } else if (!Number.isNaN(endMs) && now >= endMs) {
+    hint.textContent = '已超过截止时间：默认关闭答题';
+    if (!state.examOpenTouched) openBox.checked = false;
+  } else if (!Number.isNaN(startMs)) {
+    hint.textContent = '已到开始时间：默认立即开放答题';
+    if (!state.examOpenTouched) openBox.checked = true;
+  } else {
+    hint.textContent = '不限开始时间：默认立即开放答题';
+    if (!state.examOpenTouched) openBox.checked = true;
+  }
+}
+
+async function saveExam(e) {
+  e.preventDefault();
+  const examID = document.getElementById('emExamId').value.trim();
+  const payload = {
+    title: document.getElementById('emName').value.trim(),
+    description: document.getElementById('emDescription').value.trim(),
+    paper_id: document.getElementById('emPaperId').value,
+    access_mode: document.getElementById('emAccessMode').value,
+    start_at: fromDatetimeLocalValue(document.getElementById('emStartAt').value),
+    end_at: fromDatetimeLocalValue(document.getElementById('emEndAt').value),
+  };
+  if (examID || state.examOpenTouched) {
+    payload.is_open = document.getElementById('emIsOpen').checked;
+  }
+  let url = '/api/admin/theory/exam/add';
+  if (examID) {
+    url = '/api/admin/theory/exam/edit';
+    payload.exam_id = examID;
+  }
+  const res = await api(url, payload);
+  if (res.code !== 1) return toast(res.message || '保存考核失败', true);
+  closeModal('examModal');
+  toast(examID ? '考核更新成功' : '考核创建成功，已冻结试卷快照');
+  loadExams(examID ? state.ePage : 1);
+}
+
+async function toggleExamOpen(examID, targetOpen) {
+  const res = await api('/api/admin/theory/exam/open', { exam_id: examID, is_open: targetOpen });
+  if (res.code !== 1) return toast(res.message || '切换失败', true);
+  toast(targetOpen ? '考核已开放答题' : '考核已关闭答题');
+  loadExams(state.ePage);
+}
+
+async function deleteExam(examID, title) {
+  if (!confirm(`确定删除考核「${title}」吗？`)) return;
+  const res = await api('/api/admin/theory/exam/del', { exam_id: examID });
+  if (res.code !== 1) return toast(res.message || '删除失败', true);
+  toast('已删除考核场次');
+  loadExams(state.ePage);
+}
+
+// ---------- 二维码展示与刷新 ----------
+
+async function openExamQRModal(examID) {
+  state.curQRExamId = examID;
+  const res = await api('/api/admin/theory/exam/qrcode', {
+    exam_id: examID,
+    base_url: window.location.origin,
+    join_path: '/debug',
+    size: 256,
+  });
+  if (res.code !== 1) return toast(res.message || '获取二维码失败', true);
+  const d = res.data;
+  document.getElementById('eqrTitle').textContent = `扫码二维码：${d.title}`;
+  document.getElementById('eqrImg').src = d.qrcode_base64;
+  document.getElementById('eqrCode').textContent = d.entry_code;
+  document.getElementById('eqrUrl').value = d.join_url;
+  document.getElementById('eqrPath').textContent = d.join_path;
+  document.getElementById('eqrDownloadLink').href =
+    `/api/admin/theory/exam/qrcode/image?exam_id=${encodeURIComponent(examID)}&base_url=${encodeURIComponent(window.location.origin)}&join_path=${encodeURIComponent('/debug')}&download=1&token=${encodeURIComponent(state.token)}`;
+  openModal('examQRModal');
+}
+
+function copyExamQRUrl() {
+  const val = document.getElementById('eqrUrl').value;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(() => toast('已复制扫码直达链接'));
+  } else {
+    const inp = document.getElementById('eqrUrl');
+    inp.select();
+    document.execCommand('copy');
+    toast('已复制扫码直达链接');
+  }
+}
+
+async function refreshExamCodeInModal() {
+  if (!state.curQRExamId) return;
+  if (!confirm('刷新入口短码后，旧二维码将立即失效，确定继续吗？')) return;
+  const res = await api('/api/admin/theory/exam/refresh_code', { exam_id: state.curQRExamId });
+  if (res.code !== 1) return toast(res.message || '刷新失败', true);
+  toast('已生成新的入口短码');
+  await openExamQRModal(state.curQRExamId);
+  loadExams(state.ePage);
+}
+
+// ---------- 考生名单快照管理 ----------
+
+function openExamParticipants(examID, title) {
+  state.curExamId = examID;
+  state.curExamTitle = title;
+  state.epSelectedIds = new Set();
+  document.getElementById('epModalTitle').textContent = `考生名单：${title}`;
+  document.getElementById('epKeyword').value = '';
+  toggleParticipantPanel('');
+  openModal('examParticipantModal');
+  loadExamParticipants(1);
+}
+
+function toggleParticipantPanel(panel) {
+  ['pick', 'manual', 'import'].forEach(key => {
+    const el = document.getElementById('epPanel' + key.charAt(0).toUpperCase() + key.slice(1));
+    const show = key === panel && el.classList.contains('hidden');
+    el.classList.toggle('hidden', !show);
+  });
+  if (panel === 'pick' && !document.getElementById('epPanelPick').classList.contains('hidden')) {
+    state.epPickSelected = new Set();
+    document.getElementById('epPickCount').textContent = '0';
+    searchUsersForExam();
+  }
+  if (panel === 'import') {
+    document.getElementById('epiResultBox').classList.add('hidden');
+  }
+}
+
+async function loadExamParticipants(page = 1) {
+  state.epPage = page;
+  state.epSelectedIds = new Set();
+  updateParticipantBatchBar();
+  document.getElementById('epCheckAll').checked = false;
+
+  const res = await api('/api/admin/theory/exam/participant/list', {
+    exam_id: state.curExamId,
+    keyword: document.getElementById('epKeyword').value.trim(),
+    page,
+    page_size: 15,
+  });
+  if (res.code !== 1) return toast(res.message || '加载考生名单失败', true);
+  const { list = [], total = 0, page_size = 15 } = res.data || {};
+  state.epList = list;
+  document.getElementById('epTotalBadge').textContent = `${total} 人`;
+
+  const tbody = document.getElementById('epTableBody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty">本场考核暂无考生，可从人员库勾选、手工录入或 Excel 导入</td></tr>';
+  } else {
+    tbody.innerHTML = list.map(p => {
+      const statusCls = p.attempt_status === 2 ? 'b-emerald' : (p.attempt_status === 1 ? 'b-amber' : (p.attempt_status === 3 ? 'b-rose' : 'b-slate'));
+      const scoreText = (p.attempt_status === 2 && p.score !== null && p.score !== undefined) ? ` (${p.score}分)` : '';
+      return `<tr>
+        <td><input type="checkbox" onchange="toggleParticipantCheck('${p.participant_id}', this.checked)"></td>
+        <td style="font-weight:600;">${esc(p.user_name)}</td>
+        <td><code>${esc(p.identity_no || '-')}</code></td>
+        <td>${esc(p.user_code || '-')}</td>
+        <td>${esc(p.dept_name || '-')}</td>
+        <td><span class="badge ${p.user_id ? 'b-emerald' : 'b-slate'}">${p.user_id ? '已关联账号' : '待扫码绑定'}</span></td>
+        <td><span class="badge ${statusCls}">${esc(p.attempt_status_name)}${scoreText}</span></td>
+        <td>
+          <button class="btn btn-danger btn-sm" onclick="deleteParticipants(['${p.participant_id}'], '${esc(p.user_name)}')">移除</button>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+  const totalPages = Math.max(1, Math.ceil(total / page_size));
+  document.getElementById('epPager').innerHTML = `
+    <span class="muted">共 ${total} 人</span>
+    <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="loadExamParticipants(${page - 1})">上一页</button>
+    <span class="muted">${page} / ${totalPages}</span>
+    <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="loadExamParticipants(${page + 1})">下一页</button>
+  `;
+}
+
+function toggleParticipantCheck(id, checked) {
+  if (checked) state.epSelectedIds.add(id);
+  else state.epSelectedIds.delete(id);
+  updateParticipantBatchBar();
+}
+
+function toggleAllParticipants(checked) {
+  state.epSelectedIds = new Set();
+  document.querySelectorAll('#epTableBody input[type="checkbox"]').forEach(cb => {
+    cb.checked = checked;
+  });
+  if (checked) {
+    state.epList.forEach(p => state.epSelectedIds.add(p.participant_id));
+  }
+  updateParticipantBatchBar();
+}
+
+function updateParticipantBatchBar() {
+  const cnt = state.epSelectedIds.size;
+  document.getElementById('epSelCount').textContent = String(cnt);
+  document.getElementById('epBatchDelBtn').classList.toggle('hidden', cnt === 0);
+}
+
+async function searchUsersForExam() {
+  const res = await api('/api/admin/user/list', {
+    keyword: document.getElementById('epPickKeyword').value.trim(),
+    page: 1,
+    page_size: 50,
+  });
+  if (res.code !== 1) return toast(res.message || '加载人员库失败', true);
+  state.epPickUsers = (res.data && res.data.list) || [];
+  const box = document.getElementById('epPickUserList');
+  if (!state.epPickUsers.length) {
+    box.innerHTML = '<div class="empty" style="padding:18px;">未查到匹配人员</div>';
+    return;
+  }
+  box.innerHTML = state.epPickUsers.map(u => {
+    const checked = state.epPickSelected.has(u.user_id) ? 'checked' : '';
+    return `<label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
+      <span style="display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" ${checked} onchange="togglePickUser('${u.user_id}', this.checked)">
+        <b>${esc(u.name)}</b>
+        <span class="muted">${esc(u.identity_no || u.account)}</span>
+      </span>
+      <span class="muted">${esc(u.dept_name || '未分配部门')} · ${esc(u.role_name || u.role)}</span>
+    </label>`;
+  }).join('');
+}
+
+function togglePickUser(uid, checked) {
+  if (checked) state.epPickSelected.add(uid);
+  else state.epPickSelected.delete(uid);
+  document.getElementById('epPickCount').textContent = String(state.epPickSelected.size);
+}
+
+async function submitPickUsers() {
+  const ids = Array.from(state.epPickSelected);
+  if (!ids.length) return toast('请先勾选至少一名人员', true);
+  const res = await api('/api/admin/theory/exam/participant/add', {
+    exam_id: state.curExamId,
+    user_ids: ids,
+  });
+  if (res.code !== 1) return toast(res.message || '添加失败', true);
+  const d = res.data || {};
+  toast(`已新增 ${d.added_count || 0} 人，跳过重复 ${d.skipped_count || 0} 人`);
+  state.epPickSelected = new Set();
+  document.getElementById('epPickCount').textContent = '0';
+  toggleParticipantPanel('');
+  loadExamParticipants(1);
+  loadExams(state.ePage);
+}
+
+async function submitManualParticipant(e) {
+  e.preventDefault();
+  const res = await api('/api/admin/theory/exam/participant/add', {
+    exam_id: state.curExamId,
+    items: [{
+      user_name: document.getElementById('epmName').value.trim(),
+      identity_no: document.getElementById('epmIdNo').value.trim(),
+      user_code: document.getElementById('epmCode').value.trim(),
+      dept_name: document.getElementById('epmDept').value.trim(),
+    }],
+  });
+  if (res.code !== 1) return toast(res.message || '添加失败', true);
+  const d = res.data || {};
+  if (d.added_count > 0) {
+    toast('已加入本场考生名单');
+    e.target.reset();
+    loadExamParticipants(1);
+    loadExams(state.ePage);
+  } else {
+    toast('该考生已在名单中，未重复添加', true);
+  }
+}
+
+async function submitParticipantImport(e) {
+  e.preventDefault();
+  const fileInput = document.getElementById('epiFile');
+  if (!fileInput.files.length) return toast('请选择 .xlsx 文件', true);
+  const fd = new FormData();
+  fd.append('exam_id', state.curExamId);
+  fd.append('file', fileInput.files[0]);
+
+  const res = await api('/api/admin/theory/exam/participant/import', fd, true);
+  const box = document.getElementById('epiResultBox');
+  box.classList.remove('hidden');
+  if (res.code === 1) {
+    const d = res.data || {};
+    box.innerHTML = `<div class="badge b-emerald" style="padding:6px 10px;">导入完成：共 ${d.total_count} 行，新增 ${d.added_count} 人，跳过重复 ${d.skipped_count} 人</div>`;
+    toast(`成功导入 ${d.added_count} 名考生`);
+    fileInput.value = '';
+    loadExamParticipants(1);
+    loadExams(state.ePage);
+  } else {
+    const errs = (res.data && res.data.errors) || [];
+    const listHtml = errs.length
+      ? '<ul style="margin:6px 0 0 18px;padding:0;font-size:12px;">' + errs.map(x => `<li>第 ${x.row} 行：${esc(x.reason)}</li>`).join('') + '</ul>'
+      : '';
+    box.innerHTML = `<div style="padding:8px 10px;border-radius:8px;background:var(--danger-soft);color:var(--danger);font-size:12px;"><b>${esc(res.message || '导入失败')}</b>${listHtml}</div>`;
+    toast(res.message || '导入失败', true);
+  }
+}
+
+async function deleteParticipants(ids, label) {
+  if (!ids || !ids.length) return;
+  const msg = label ? `确定从名单移除「${label}」吗？（未交卷答卷将同步清理）` : `确定移除选中的 ${ids.length} 名考生吗？（未交卷答卷将同步清理）`;
+  if (!confirm(msg)) return;
+  const res = await api('/api/admin/theory/exam/participant/del', {
+    exam_id: state.curExamId,
+    participant_ids: ids,
+  });
+  if (res.code !== 1) return toast(res.message || '移除失败', true);
+  const d = res.data || {};
+  toast(`已移除 ${d.deleted_count || 0} 人` + (d.cleaned_running_attempts ? `（清理 ${d.cleaned_running_attempts} 份未结束答卷）` : ''));
+  loadExamParticipants(state.epPage);
+  loadExams(state.ePage);
+}
+
+function batchDeleteParticipants() {
+  deleteParticipants(Array.from(state.epSelectedIds), '');
+}
+
+// ---------- Phase 5: 监考收卷、答卷记录管理与学员端扫码直考 ----------
+
+async function collectExam(examID, title, runningCnt) {
+  if (!confirm(`确定对考核「${title}」一键强制收卷吗？当前有 ${runningCnt} 份进行中答卷将立即判分结算。`)) return;
+  const res = await api('/api/admin/theory/exam/collect', { exam_id: examID });
+  if (res.code !== 1) return toast(res.message || '收卷失败', true);
+  toast(`收卷完成，共结算 ${res.data?.collected_count || 0} 份答卷`);
+  loadExams(state.ePage);
+}
+
+async function initRecordsTab() {
+  const res = await api('/api/admin/theory/exam/list', { page: 1, page_size: 200 });
+  if (res.code === 1) {
+    state.recExams = (res.data && res.data.list) || [];
+  }
+  const sel = document.getElementById('recExamFilter');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">全部考核场次</option>' +
+    state.recExams.map(ex => `<option value="${esc(ex.exam_id)}">${esc(ex.title)}</option>`).join('');
+  if (prev) sel.value = prev;
+  loadRecords(1);
+}
+
+function getRecordFilterParams() {
+  return {
+    exam_id: document.getElementById('recExamFilter').value,
+    status: Number(document.getElementById('recStatusFilter').value) || 0,
+    submit_type: Number(document.getElementById('recSubmitFilter').value) || 0,
+    level_code: document.getElementById('recLevelFilter').value,
+    keyword: document.getElementById('recKeyword').value.trim(),
+  };
+}
+
+function syncRecordExportHref() {
+  const f = getRecordFilterParams();
+  const qs = new URLSearchParams();
+  if (f.exam_id) qs.set('exam_id', f.exam_id);
+  if (f.status) qs.set('status', String(f.status));
+  if (f.submit_type) qs.set('submit_type', String(f.submit_type));
+  if (f.level_code) qs.set('level_code', f.level_code);
+  if (f.keyword) qs.set('keyword', f.keyword);
+  qs.set('token', state.token);
+  document.getElementById('recExportLink').href = '/api/admin/theory/record/export?' + qs.toString();
+}
+
+async function loadRecords(page = 1) {
+  state.recPage = page;
+  syncRecordExportHref();
+  const res = await api('/api/admin/theory/record/list', {
+    ...getRecordFilterParams(),
+    page,
+    page_size: 15,
+  });
+  if (res.code !== 1) return toast(res.message || '加载答卷记录失败', true);
+  const { list = [], total = 0, page_size = 15 } = res.data || {};
+  const tbody = document.getElementById('recTableBody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无符合条件的答卷记录</td></tr>';
+  } else {
+    tbody.innerHTML = list.map(r => {
+      const stCls = r.status === 2 ? 'b-emerald' : (r.status === 1 ? 'b-amber' : 'b-rose');
+      const scoreHtml = (r.score !== null && r.score !== undefined)
+        ? `<b>${r.score}</b> / ${r.total_score} <span class="badge b-indigo" style="margin-left:4px;">${esc(r.level_name)}</span>`
+        : `<span class="muted">— / ${r.total_score}</span>`;
+      return `<tr>
+        <td>
+          <div style="font-weight:600;">${esc(r.exam_title || '-')}</div>
+          <div class="muted">${esc(r.paper_name || '-')}</div>
+        </td>
+        <td>
+          <div style="font-weight:600;">${esc(r.user_name || '-')} <span class="muted">${esc(r.dept_name || '')}</span></div>
+          <div class="muted">${esc(r.identity_no || '-')} · 考号 ${esc(r.user_code || '-')}</div>
+        </td>
+        <td>
+          <span class="badge ${stCls}">${esc(r.status_name)}</span>
+          ${r.void_reason ? `<div class="muted" style="color:var(--danger);font-size:11px;margin-top:2px;">原因：${esc(r.void_reason)}</div>` : ''}
+        </td>
+        <td>${esc(r.submit_type_name)}</td>
+        <td>${scoreHtml}</td>
+        <td>
+          <div class="muted" style="font-size:11px;">开考：${esc(r.start_at || '-')}</div>
+          <div class="muted" style="font-size:11px;">交卷：${esc(r.submit_at || '-')}</div>
+        </td>
+        <td>
+          <div class="row-wrap" style="gap:4px;">
+            <button class="btn btn-soft btn-sm" onclick="openRecordDetail('${r.attempt_id}')">答卷详情</button>
+            ${r.status !== 3 ? `<button class="btn btn-danger btn-sm" onclick="voidRecord('${r.attempt_id}','${esc(r.user_name)}')">作废重考</button>` : ''}
+          </div>
+        </td>
+      </tr>`;
+    }).join('');
+  }
+  const totalPages = Math.max(1, Math.ceil(total / page_size));
+  document.getElementById('recPager').innerHTML = `
+    <span class="muted">共 ${total} 份答卷</span>
+    <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="loadRecords(${page - 1})">上一页</button>
+    <span class="muted">${page} / ${totalPages}</span>
+    <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="loadRecords(${page + 1})">下一页</button>
+  `;
+}
+
+async function openRecordDetail(attemptID) {
+  const res = await api('/api/admin/theory/record/info', { attempt_id: attemptID });
+  if (res.code !== 1) return toast(res.message || '加载答卷详情失败', true);
+  const d = res.data;
+  document.getElementById('rdTitle').textContent = `答卷详情：${d.user_name} · ${d.exam_title}`;
+  document.getElementById('rdMeta').innerHTML = `
+    <span class="badge b-blue">${esc(d.status_name)}</span>
+    <span class="badge b-slate">${esc(d.submit_type_name)}</span>
+    <span class="badge b-emerald">得分：${d.score !== null && d.score !== undefined ? d.score : '—'} / ${d.total_score}</span>
+    <span class="badge b-indigo">等级：${esc(d.level_name)}</span>
+    <span class="badge b-slate">已答 ${d.answered_count} / ${d.question_count} · 答对 ${d.correct_count}</span>
+  `;
+  const voidBox = document.getElementById('rdVoidBox');
+  if (d.status === 3) {
+    voidBox.textContent = `已作废（操作人：${d.void_user || '-'}，时间：${d.void_at || '-'}）：${d.void_reason || ''}`;
+    voidBox.classList.remove('hidden');
+  } else {
+    voidBox.classList.add('hidden');
+  }
+  document.getElementById('rdQuestionList').innerHTML = (d.questions || []).map(q => renderGradedQuestionCard(q)).join('');
+  openModal('recordDetailModal');
+}
+
+function renderGradedQuestionCard(q) {
+  const tm = TYPE_META[q.question_type] || { name: q.question_type_name, cls: 'b-slate' };
+  const correctKeys = new Set((q.answer && q.answer.choices) || []);
+  const userChoices = (q.user_answer && q.user_answer.choices) || [];
+  const userBlanks = (q.user_answer && q.user_answer.blanks) || [];
+  const userText = q.question_type === 4
+    ? (userBlanks.some(x => x && x.trim()) ? userBlanks.map((b, i) => `(${i + 1}) ${b || '未填'}`).join('；') : '未作答')
+    : (userChoices.length ? userChoices.join('、') : '未作答');
+  const optsHtml = (q.options && q.options.length)
+    ? `<div class="q-opts">${q.options.map(o => `<div class="q-opt ${correctKeys.has(o.key)?'correct':''}"><b>${esc(o.key)}.</b> ${esc(o.text)}</div>`).join('')}</div>`
+    : '';
+  const imgHtml = q.image_path ? `<img class="q-img" src="${esc(q.image_path)}" alt="配图">` : '';
+  const gradeBadge = q.is_correct === true
+    ? `<span class="badge b-emerald">答对 +${q.got_score} 分</span>`
+    : (q.is_correct === false ? `<span class="badge b-rose">答错 0 / ${q.score} 分</span>` : `<span class="badge b-slate">${q.score} 分</span>`);
+  return `<div class="q-card">
+    <div class="row-wrap" style="justify-content:space-between;">
+      <div class="row-wrap" style="gap:6px;">
+        <b>第 ${q.sort} 题</b>
+        <span class="badge ${tm.cls}">${esc(tm.name)}</span>
+        <span class="badge b-slate">${esc(q.knowledge_name || '未分类')}</span>
+      </div>
+      ${gradeBadge}
+    </div>
+    <div class="q-stem">${esc(q.stem)}</div>
+    ${imgHtml}
+    ${optsHtml}
+    <div class="q-foot">
+      <span>考生作答：<b>${esc(userText)}</b></span>
+      <span>标准答案：<b style="color:var(--success);">${esc(q.answer_text || '—')}</b></span>
+      ${q.analysis ? '<span>解析：' + esc(q.analysis) + '</span>' : ''}
+    </div>
+  </div>`;
+}
+
+async function voidRecord(attemptID, userName) {
+  const reason = prompt(`请输入作废「${userName}」答卷的原因（作废后该考生可重新参加考试）：`);
+  if (reason === null) return;
+  if (!reason.trim()) return toast('请填写作废原因', true);
+  const res = await api('/api/admin/theory/record/void', { attempt_id: attemptID, reason: reason.trim() });
+  if (res.code !== 1) return toast(res.message || '作废失败', true);
+  toast('答卷已作废，考生现在可重新开考');
+  loadRecords(state.recPage);
+}
+
+// ---------- 学员端：扫码直考、列表、在线答题与交卷 ----------
+
+function normalizeEntryCodeInput(raw) {
+  const s = (raw || '').trim();
+  const qm = s.match(/[?&]entry_code=([A-Za-z0-9]+)/i);
+  if (qm) return qm[1].toUpperCase();
+  const m = s.match(/\/exam\/join\/([A-Za-z0-9]+)/i);
+  return (m ? m[1] : s).toUpperCase();
+}
+
+async function resolveStudentExam() {
+  const code = normalizeEntryCodeInput(document.getElementById('stuEntryCode').value);
+  if (!code) return toast('请输入 12 位短码或扫码链接', true);
+  document.getElementById('stuEntryCode').value = code;
+  const res = await api('/api/student/theory/exam/resolve', { entry_code: code });
+  const box = document.getElementById('stuResolveBox');
+  box.classList.remove('hidden');
+  if (res.code !== 1) {
+    box.innerHTML = `<div style="padding:10px 12px;border-radius:8px;background:var(--danger-soft);color:var(--danger);font-size:13px;">${esc(res.message || '解析失败')}</div>`;
+    return;
+  }
+  box.innerHTML = renderStudentExamCard(res.data, true);
+  loadStudentExams();
+}
+
+async function loadStudentExams() {
+  const res = await api('/api/student/theory/list', {});
+  const box = document.getElementById('stuExamList');
+  if (res.code !== 1) {
+    box.innerHTML = `<div class="empty">${esc(res.message || '加载失败')}</div>`;
+    return;
+  }
+  const list = res.data || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">当前暂无您可参加的理论考核（可让考务将您加入考核名单，或在上方输入扫码短码）</div>';
+    return;
+  }
+  box.innerHTML = list.map(item => renderStudentExamCard(item, false)).join('');
+}
+
+function renderStudentExamCard(ex, highlight) {
+  const stCls = ex.exam_state === 'ready' ? 'b-blue'
+    : (ex.exam_state === 'running' ? 'b-amber'
+    : (ex.exam_state === 'submitted' ? 'b-emerald' : 'b-slate'));
+  let actionBtn = '';
+  if (ex.exam_state === 'ready' && ex.can_start) {
+    actionBtn = `<button class="btn btn-primary btn-sm" onclick="startStudentExam('${ex.exam_id}')">开始考试</button>`;
+  } else if (ex.exam_state === 'running' && ex.attempt_id) {
+    actionBtn = `<button class="btn btn-primary btn-sm" onclick="openStudentAttempt('${ex.attempt_id}')">继续答题</button>`;
+  } else if (ex.exam_state === 'submitted' && ex.attempt_id) {
+    actionBtn = `<button class="btn btn-soft btn-sm" onclick="openStudentAttempt('${ex.attempt_id}')">查看成绩与解析</button>`;
+  }
+  const scoreBadge = (ex.exam_state === 'submitted' && ex.score !== null && ex.score !== undefined)
+    ? `<span class="badge b-emerald">得分 ${ex.score} / ${ex.total_score} · ${esc(ex.level_name)}</span>`
+    : '';
+  return `<div class="q-card" style="${highlight ? 'border-color:var(--primary);background:var(--primary-soft);' : ''}">
+    <div class="row-wrap" style="justify-content:space-between;">
+      <div class="row-wrap" style="gap:6px;">
+        <strong style="font-size:15px;">${esc(ex.title)}</strong>
+        <span class="badge ${stCls}">${esc(ex.exam_state_name)}</span>
+        ${scoreBadge}
+      </div>
+      <div>${actionBtn}</div>
+    </div>
+    <div class="muted" style="margin-top:6px;">
+      试卷：${esc(ex.paper_name)}（${esc(ex.paper_mode_name)} · ${ex.question_count}题 · 满分 ${ex.total_score} 分 · ${formatDuration(ex.duration_seconds)}）
+    </div>
+    <div class="muted" style="margin-top:4px;">
+      时间窗：${esc((ex.start_at || ex.end_at) ? ((ex.start_at || '不限') + ' ~ ' + (ex.end_at || '不限')) : '不限')} · 提示：${esc(ex.status_message)}
+    </div>
+  </div>`;
+}
+
+async function startStudentExam(examID) {
+  const res = await api('/api/student/theory/start', { exam_id: examID });
+  if (res.code !== 1) return toast(res.message || '开考失败', true);
+  renderStudentAttemptModal(res.data);
+  openModal('studentAttemptModal');
+  loadStudentExams();
+}
+
+async function openStudentAttempt(attemptID) {
+  const res = await api('/api/student/theory/info', { attempt_id: attemptID });
+  if (res.code !== 1) return toast(res.message || '加载答卷失败', true);
+  renderStudentAttemptModal(res.data);
+  openModal('studentAttemptModal');
+}
+
+function closeStudentAttemptModal() {
+  if (state.attemptTimer) {
+    clearInterval(state.attemptTimer);
+    state.attemptTimer = null;
+  }
+  closeModal('studentAttemptModal');
+  loadStudentExams();
+}
+
+function formatClock(sec) {
+  if (sec < 0) return '不限时';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  const pad = n => String(n).padStart(2, '0');
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function renderStudentAttemptModal(d) {
+  state.curAttempt = d;
+  if (state.attemptTimer) {
+    clearInterval(state.attemptTimer);
+    state.attemptTimer = null;
+  }
+  document.getElementById('saTitle').textContent = `${d.exam_title || d.paper_name}`;
+  const stBadge = document.getElementById('saStatusBadge');
+  stBadge.textContent = d.status_name;
+  stBadge.className = 'badge ' + (d.status === 1 ? 'b-amber' : (d.status === 2 ? 'b-emerald' : 'b-rose'));
+  document.getElementById('saProgress').textContent = `已答 ${d.answered_count} / ${d.question_count}`;
+
+  const submitBtn = document.getElementById('saSubmitBtn');
+  const cdEl = document.getElementById('saCountdown');
+  const banner = document.getElementById('saResultBanner');
+
+  if (d.status === 1) {
+    submitBtn.classList.remove('hidden');
+    banner.classList.add('hidden');
+    state.attemptRemaining = d.remaining_seconds;
+    if (d.remaining_seconds < 0) {
+      cdEl.textContent = '不限时';
+    } else {
+      cdEl.textContent = '剩余 ' + formatClock(state.attemptRemaining);
+      state.attemptTimer = setInterval(() => {
+        state.attemptRemaining = Math.max(0, state.attemptRemaining - 1);
+        cdEl.textContent = '剩余 ' + formatClock(state.attemptRemaining);
+        if (state.attemptRemaining === 0) {
+          clearInterval(state.attemptTimer);
+          state.attemptTimer = null;
+          toast('答题时间已到，正在同步自动交卷结果...');
+          setTimeout(() => openStudentAttempt(d.attempt_id), 1000);
+        }
+      }, 1000);
+    }
+    document.getElementById('saQuestionList').innerHTML = (d.questions || []).map(q => renderInteractiveQuestionCard(q)).join('');
+  } else {
+    submitBtn.classList.add('hidden');
+    cdEl.textContent = d.submit_type_name || d.status_name;
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div class="row-wrap" style="justify-content:space-between;">
+        <div>
+          <strong style="font-size:16px;">最终得分：${d.score !== null && d.score !== undefined ? d.score : '—'} / ${d.total_score} 分</strong>
+          <span class="badge b-indigo" style="margin-left:8px;">${esc(d.level_name)}</span>
+          <span class="badge b-slate" style="margin-left:6px;">答对 ${d.correct_count} / ${d.question_count} 题</span>
+        </div>
+        <span class="muted">交卷方式：${esc(d.submit_type_name)} · ${esc(d.submit_at || '')}</span>
+      </div>
+      ${d.void_reason ? `<div style="color:var(--danger);margin-top:6px;font-size:12px;">作废原因：${esc(d.void_reason)}</div>` : ''}
+    `;
+    document.getElementById('saQuestionList').innerHTML = (d.questions || []).map(q => renderGradedQuestionCard(q)).join('');
+  }
+}
+
+function renderInteractiveQuestionCard(q) {
+  const tm = TYPE_META[q.question_type] || { name: q.question_type_name, cls: 'b-slate' };
+  const imgHtml = q.image_path ? `<img class="q-img" src="${esc(q.image_path)}" alt="配图">` : '';
+  const curChoices = new Set((q.user_answer && q.user_answer.choices) || []);
+  const curBlanks = (q.user_answer && q.user_answer.blanks) || [];
+  let inputHtml = '';
+
+  if (q.question_type === 1 || q.question_type === 2) {
+    inputHtml = `<div class="q-opts">${(q.options || []).map(o => `
+      <label class="q-opt" style="cursor:pointer;display:flex;align-items:center;gap:8px;">
+        <input type="radio" name="sa_q_${q.id}" value="${esc(o.key)}" ${curChoices.has(o.key) ? 'checked' : ''} onchange="saveSingleOrJudgeAnswer('${q.id}', '${esc(o.key)}')">
+        <span><b>${esc(o.key)}.</b> ${esc(o.text)}</span>
+      </label>
+    `).join('')}</div>`;
+  } else if (q.question_type === 3) {
+    inputHtml = `<div class="q-opts">${(q.options || []).map(o => `
+      <label class="q-opt" style="cursor:pointer;display:flex;align-items:center;gap:8px;">
+        <input type="checkbox" name="sa_q_${q.id}" value="${esc(o.key)}" ${curChoices.has(o.key) ? 'checked' : ''} onchange="saveMultiAnswer('${q.id}')">
+        <span><b>${esc(o.key)}.</b> ${esc(o.text)}</span>
+      </label>
+    `).join('')}</div>`;
+  } else if (q.question_type === 4) {
+    const cnt = q.blank_count || 1;
+    inputHtml = `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">` +
+      Array.from({ length: cnt }, (_, i) => `
+        <div class="row">
+          <span class="muted" style="width:56px;">第 ${i + 1} 空</span>
+          <input class="input" data-fill-q="${q.id}" value="${esc(curBlanks[i] || '')}" placeholder="输入第 ${i + 1} 空答案" onchange="saveFillAnswer('${q.id}')">
+        </div>
+      `).join('') + `</div>`;
+  }
+
+  return `<div class="q-card" id="sa-card-${q.id}">
+    <div class="row-wrap" style="justify-content:space-between;">
+      <div class="row-wrap" style="gap:6px;">
+        <b>第 ${q.sort} 题</b>
+        <span class="badge ${tm.cls}">${esc(tm.name)}</span>
+        <span class="badge b-slate">${q.score} 分</span>
+      </div>
+      <span id="sa-saved-${q.id}" class="badge ${q.answered ? 'b-emerald' : 'b-slate'}">${q.answered ? '已作答' : '未作答'}</span>
+    </div>
+    <div class="q-stem">${esc(q.stem)}</div>
+    ${imgHtml}
+    ${inputHtml}
+  </div>`;
+}
+
+async function saveQuestionAnswerPayload(attemptQuestionID, userAnswer) {
+  if (!state.curAttempt) return;
+  const res = await api('/api/student/theory/answer', {
+    attempt_id: state.curAttempt.attempt_id,
+    attempt_question_id: attemptQuestionID,
+    user_answer: userAnswer,
+  });
+  if (res.code !== 1) {
+    toast(res.message || '保存作答失败', true);
+    if ((res.message || '').includes('自动交卷') || (res.message || '').includes('已结束')) {
+      openStudentAttempt(state.curAttempt.attempt_id);
+    }
+    return;
+  }
+  const badge = document.getElementById('sa-saved-' + attemptQuestionID);
+  if (badge) {
+    badge.textContent = res.data.answered ? '已保存' : '未作答';
+    badge.className = 'badge ' + (res.data.answered ? 'b-emerald' : 'b-slate');
+  }
+  const qItem = (state.curAttempt.questions || []).find(x => x.id === attemptQuestionID);
+  if (qItem) qItem.answered = !!res.data.answered;
+  const answeredCnt = (state.curAttempt.questions || []).filter(x => x.answered).length;
+  document.getElementById('saProgress').textContent = `已答 ${answeredCnt} / ${state.curAttempt.question_count}`;
+}
+
+function saveSingleOrJudgeAnswer(attemptQuestionID, key) {
+  saveQuestionAnswerPayload(attemptQuestionID, { choices: [key] });
+}
+
+function saveMultiAnswer(attemptQuestionID) {
+  const checked = Array.from(document.querySelectorAll(`input[name="sa_q_${attemptQuestionID}"]:checked`)).map(el => el.value);
+  saveQuestionAnswerPayload(attemptQuestionID, { choices: checked });
+}
+
+function saveFillAnswer(attemptQuestionID) {
+  const blanks = Array.from(document.querySelectorAll(`input[data-fill-q="${attemptQuestionID}"]`)).map(el => el.value);
+  saveQuestionAnswerPayload(attemptQuestionID, { blanks });
+}
+
+async function submitStudentAttempt() {
+  if (!state.curAttempt) return;
+  const answeredCnt = (state.curAttempt.questions || []).filter(x => x.answered).length;
+  const totalCnt = state.curAttempt.question_count || 0;
+  const tip = answeredCnt < totalCnt
+    ? `当前还有 ${totalCnt - answeredCnt} 道题未作答，确定立即交卷吗？交卷后不可修改。`
+    : '确定立即交卷吗？交卷后将实时判分。';
+  if (!confirm(tip)) return;
+  const res = await api('/api/student/theory/submit', { attempt_id: state.curAttempt.attempt_id });
+  if (res.code !== 1) return toast(res.message || '交卷失败', true);
+  toast('交卷成功！');
+  renderStudentAttemptModal(res.data);
+  loadStudentExams();
+}
+
+// ---------- 学员端理论练习（题库刷题 + 模拟考试） ----------
+let pracTimerHandle = null;
+let pracRemainSec = 0;
+
+function initPracticeTab() {
+  loadPracticeOptions();
+  loadPracticeList(1);
+}
+
+async function loadPracticeOptions() {
+  const res = await api('/api/student/theory/practice/options', {});
+  if (res.code !== 1) return toast(res.message || '加载练习选项失败', true);
+  const banks = res.data.banks || [];
+  const papers = res.data.papers || [];
+
+  const bankSel = document.getElementById('pracBankSelect');
+  if (!banks.length) {
+    bankSel.innerHTML = '<option value="">暂无可用题库</option>';
+    document.getElementById('pracKnowledgeBox').innerHTML = '<span class="muted">暂无题库</span>';
+  } else {
+    const prev = bankSel.value;
+    bankSel.innerHTML = banks.map(b => `<option value="${b.bank_id}">${esc(b.bank_name)}（${b.question_count} 题）</option>`).join('');
+    if (prev && banks.some(b => b.bank_id === prev)) bankSel.value = prev;
+    loadPracticeKnowledge();
+  }
+
+  const paperBox = document.getElementById('pracPaperList');
+  if (!papers.length) {
+    paperBox.innerHTML = '<div class="empty">暂无可用模拟试卷，请先在管理端创建试卷</div>';
+  } else {
+    paperBox.innerHTML = papers.map(p => `
+      <div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+        <div>
+          <div style="font-weight:700;">${esc(p.paper_name)}</div>
+          <div class="muted" style="font-size:12px;margin-top:4px;">
+            题库：${esc(p.bank_name)} · ${esc(p.paper_mode_name)} · ${p.question_count} 题 · 满分 ${p.total_score}（及格 ${p.pass_score}）· ${p.duration_seconds > 0 ? Math.ceil(p.duration_seconds / 60) + ' 分钟' : '不限时'}
+          </div>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="startMockPractice('${p.paper_id}')">开始模拟</button>
+      </div>
+    `).join('');
+  }
+}
+
+async function loadPracticeKnowledge() {
+  const bankID = document.getElementById('pracBankSelect').value;
+  const box = document.getElementById('pracKnowledgeBox');
+  if (!bankID) {
+    box.innerHTML = '<span class="muted">请先选择题库</span>';
+    return;
+  }
+  const res = await api('/api/student/theory/practice/knowledge', { bank_id: bankID });
+  if (res.code !== 1) {
+    box.innerHTML = `<span class="muted">${esc(res.message || '加载失败')}</span>`;
+    return;
+  }
+  const list = res.data || [];
+  if (!list.length) {
+    box.innerHTML = '<span class="muted">该题库暂无知识点分类</span>';
+    return;
+  }
+  box.innerHTML = list.map(k => `
+    <label class="row" style="gap:4px;font-weight:400;background:#fff;border:1px solid #e2e8f0;border-radius:6px;padding:3px 8px;">
+      <input type="checkbox" name="pracKnowledge" value="${k.knowledge_id}">
+      <span>${esc(k.knowledge_name)}</span>
+      <span class="muted" style="font-size:11px;">(${k.question_count})</span>
+    </label>
+  `).join('');
+}
+
+async function startBankPractice() {
+  const bankID = document.getElementById('pracBankSelect').value;
+  if (!bankID) return toast('请先选择题库', true);
+  const qTypes = Array.from(document.querySelectorAll('input[name="pracType"]:checked')).map(el => Number(el.value));
+  const kIDs = Array.from(document.querySelectorAll('input[name="pracKnowledge"]:checked')).map(el => el.value);
+  const order = document.getElementById('pracOrder').value;
+  const count = Number(document.getElementById('pracCount').value || 0);
+  const res = await api('/api/student/theory/practice/bank/start', {
+    bank_id: bankID,
+    question_types: qTypes,
+    knowledge_ids: kIDs,
+    order,
+    question_count: count,
+  });
+  if (res.code !== 1) return toast(res.message || '发起题库练习失败', true);
+  toast('已开启题库刷题！');
+  renderPracticeModal(res.data);
+  loadPracticeList(1);
+}
+
+async function startMockPractice(paperID) {
+  const res = await api('/api/student/theory/practice/mock/start', { paper_id: paperID });
+  if (res.code !== 1) return toast(res.message || '发起模拟考试失败', true);
+  toast('已开启模拟考试！');
+  renderPracticeModal(res.data);
+  loadPracticeList(1);
+}
+
+async function loadPracticeList(page = 1) {
+  const res = await api('/api/student/theory/practice/list', {
+    page,
+    page_size: 20,
+    practice_type: Number(document.getElementById('pracFilterType').value || 0),
+    status: Number(document.getElementById('pracFilterStatus').value || 0),
+  });
+  if (res.code !== 1) return toast(res.message || '加载练习历史失败', true);
+  const list = res.data.list || [];
+  const tbody = document.getElementById('pracHistoryBody');
+  if (!list.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty">暂无练习记录，可在上方发起题库刷题或模拟考试</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(p => {
+    const typeBadge = p.practice_type === 1 ? '<span class="badge b-blue">题库练习</span>' : '<span class="badge b-amber">模拟练习</span>';
+    const statusBadge = p.status === 1 ? '<span class="badge b-emerald">进行中</span>' : '<span class="badge b-slate">已完成</span>';
+    const targetName = p.practice_type === 2 ? `${esc(p.paper_name)} <span class="muted">(${esc(p.bank_name)})</span>` : esc(p.bank_name);
+    const scoreText = p.practice_type === 2 && p.score !== null && p.score !== undefined
+      ? `<b>${p.score}</b> / ${p.total_score} · <span class="badge b-blue">${esc(p.level_name || '—')}</span>`
+      : '<span class="muted">—</span>';
+    const btnText = p.status === 1 ? '继续练习' : '查看解析';
+    return `<tr>
+      <td>${typeBadge}</td>
+      <td>${targetName}</td>
+      <td>${statusBadge}</td>
+      <td>已答 ${p.answered_count}/${p.question_count} · 正确率 ${p.correct_rate}%</td>
+      <td>${scoreText}</td>
+      <td>${esc(p.start_at)}</td>
+      <td><button class="btn btn-sm" onclick="openPracticeInfo('${p.practice_id}')">${btnText}</button></td>
+    </tr>`;
+  }).join('');
+}
+
+async function openPracticeInfo(practiceID) {
+  const res = await api('/api/student/theory/practice/info', { practice_id: practiceID });
+  if (res.code !== 1) return toast(res.message || '加载练习详情失败', true);
+  renderPracticeModal(res.data);
+}
+
+function stopPracticeTimer() {
+  if (pracTimerHandle) {
+    clearInterval(pracTimerHandle);
+    pracTimerHandle = null;
+  }
+}
+
+function closePracticeModal() {
+  stopPracticeTimer();
+  closeModal('practiceModal');
+  loadPracticeList(1);
+}
+
+function renderPracticeModal(detail) {
+  state.curPractice = detail;
+  stopPracticeTimer();
+
+  const isBank = detail.practice_type === 1;
+  const isRunning = detail.status === 1;
+  document.getElementById('pmTitle').textContent = isBank ? detail.bank_name : `${detail.paper_name}（模拟）`;
+  document.getElementById('pmTypeBadge').textContent = detail.practice_type_name;
+  document.getElementById('pmTypeBadge').className = 'badge ' + (isBank ? 'b-blue' : 'b-amber');
+  document.getElementById('pmStatusBadge').textContent = detail.status_name;
+  document.getElementById('pmStatusBadge').className = 'badge ' + (isRunning ? 'b-emerald' : 'b-slate');
+  document.getElementById('pmProgress').textContent = `已答 ${detail.answered_count} / ${detail.question_count} · 对 ${detail.correct_count}`;
+
+  const timerEl = document.getElementById('pmTimer');
+  if (isRunning && detail.remaining_seconds >= 0) {
+    pracRemainSec = detail.remaining_seconds;
+    timerEl.classList.remove('hidden');
+    const tick = () => {
+      const m = String(Math.floor(pracRemainSec / 60)).padStart(2, '0');
+      const s = String(pracRemainSec % 60).padStart(2, '0');
+      timerEl.textContent = `剩余 ${m}:${s}`;
+      if (pracRemainSec <= 0) {
+        stopPracticeTimer();
+        openPracticeInfo(detail.practice_id);
+        return;
+      }
+      pracRemainSec--;
+    };
+    tick();
+    pracTimerHandle = setInterval(tick, 1000);
+  } else {
+    timerEl.classList.add('hidden');
+  }
+
+  const finishBtn = document.getElementById('pmFinishBtn');
+  finishBtn.classList.toggle('hidden', !isRunning);
+  finishBtn.textContent = isBank ? '结束本次练习' : '交卷并判分';
+
+  const footerInfo = isRunning
+    ? (isBank ? '题库刷题模式：每题提交后立即显示答案与解析' : '模拟考试模式：作答自动保存，交卷后统一判分评级')
+    : (isBank
+        ? `已完成 · 共 ${detail.question_count} 题，已答 ${detail.answered_count} 题，答对 ${detail.correct_count} 题（正确率 ${detail.correct_rate}%）`
+        : `已完成 · 得分 ${detail.score ?? 0} / ${detail.total_score} · 等级：${detail.level_name || '—'} · 答对 ${detail.correct_count}/${detail.question_count}`);
+  document.getElementById('pmFooterInfo').textContent = footerInfo;
+
+  const body = document.getElementById('pmBody');
+  const summaryHtml = !isRunning ? `
+    <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;">
+      <div><b>${isBank ? '练习已结束' : '模拟考成绩单'}</b> · ${esc(footerInfo)}</div>
+      <span class="badge b-emerald">${isBank ? `正确率 ${detail.correct_rate}%` : `${detail.score ?? 0} 分 / ${esc(detail.level_name || '—')}`}</span>
+    </div>` : '';
+
+  body.innerHTML = summaryHtml + (detail.questions || []).map(q => renderPracticeQuestionCard(detail, q)).join('');
+  openModal('practiceModal');
+}
+
+function renderPracticeQuestionCard(detail, q) {
+  const isBank = detail.practice_type === 1;
+  const isRunning = detail.status === 1;
+  const locked = !isRunning || (isBank && q.answered);
+  const tm = TYPE_META[q.question_type] || { name: q.question_type_name || '未知', cls: 'b-slate' };
+  const imgHtml = q.image_path ? `<div style="margin:8px 0;"><img src="${esc(q.image_path)}" style="max-height:180px;border-radius:8px;border:1px solid #e2e8f0;"></div>` : '';
+  const choices = (q.user_answer && q.user_answer.choices) || [];
+  const blanks = (q.user_answer && q.user_answer.blanks) || [];
+
+  let inputHtml = '';
+  if (q.question_type === 1 || q.question_type === 2) {
+    inputHtml = `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">` + (q.options || []).map(o => `
+      <label class="row" style="gap:8px;font-weight:400;padding:6px 10px;border:1px solid #e2e8f0;border-radius:8px;cursor:${locked ? 'default' : 'pointer'};">
+        <input type="radio" name="pm_q_${q.id}" value="${esc(o.key)}" ${choices.includes(o.key) ? 'checked' : ''} ${locked ? 'disabled' : ''} ${!isBank && !locked ? `onchange="submitPracticeMockAnswer('${q.id}', 'single')"` : ''}>
+        <span><b>${esc(o.key)}.</b> ${esc(o.text)}</span>
+      </label>`).join('') + `</div>`;
+  } else if (q.question_type === 3) {
+    inputHtml = `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">` + (q.options || []).map(o => `
+      <label class="row" style="gap:8px;font-weight:400;padding:6px 10px;border:1px solid #e2e8f0;border-radius:8px;cursor:${locked ? 'default' : 'pointer'};">
+        <input type="checkbox" name="pm_q_${q.id}" value="${esc(o.key)}" ${choices.includes(o.key) ? 'checked' : ''} ${locked ? 'disabled' : ''} ${!isBank && !locked ? `onchange="submitPracticeMockAnswer('${q.id}', 'multi')"` : ''}>
+        <span><b>${esc(o.key)}.</b> ${esc(o.text)}</span>
+      </label>`).join('') + `</div>`;
+  } else if (q.question_type === 4) {
+    const cnt = q.blank_count || 1;
+    inputHtml = `<div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">` + Array.from({ length: cnt }, (_, idx) => `
+      <div class="row" style="gap:8px;">
+        <span class="muted" style="width:60px;">第 ${idx + 1} 空</span>
+        <input class="input" data-pm-fill="${q.id}" value="${esc(blanks[idx] || '')}" ${locked ? 'disabled' : ''} placeholder="请输入答案" ${!isBank && !locked ? `onblur="submitPracticeMockAnswer('${q.id}', 'fill')"` : ''}>
+      </div>`).join('') + `</div>`;
+  }
+
+  const bankSubmitBtn = isBank && isRunning && !q.answered
+    ? `<div style="margin-top:10px;"><button class="btn btn-primary btn-sm" onclick="submitPracticeBankAnswer('${q.id}', ${q.question_type})">提交本题并查看解析</button></div>`
+    : '';
+
+  const revealed = q.answer !== undefined && q.answer !== null;
+  const judgeBadge = revealed
+    ? (q.is_correct ? '<span class="badge b-emerald">答对</span>' : '<span class="badge b-red">答错</span>')
+    : `<span id="pm-saved-${q.id}" class="badge ${q.answered ? 'b-emerald' : 'b-slate'}">${q.answered ? '已作答' : '未作答'}</span>`;
+
+  const analysisHtml = revealed ? `
+    <div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:${q.is_correct ? '#f0fdf4' : '#fef2f2'};border:1px solid ${q.is_correct ? '#bbf7d0' : '#fecaca'};font-size:13px;">
+      <div><b>标准答案：</b>${esc(q.answer_text || '')}${q.got_score !== null && q.got_score !== undefined ? ` · 得分：${q.got_score}` : ''}</div>
+      ${q.analysis ? `<div style="margin-top:4px;color:#334155;"><b>解析：</b>${esc(q.analysis)}</div>` : ''}
+    </div>` : '';
+
+  return `<div class="q-card" id="pm-card-${q.id}">
+    <div class="row-wrap" style="justify-content:space-between;">
+      <div class="row-wrap" style="gap:6px;">
+        <b>第 ${q.sort} 题</b>
+        <span class="badge ${tm.cls}">${esc(tm.name)}</span>
+        <span class="badge b-slate">${esc(q.knowledge_name || '未分类')}</span>
+        <span class="badge b-slate">${q.score} 分</span>
+      </div>
+      ${judgeBadge}
+    </div>
+    <div class="q-stem">${esc(q.stem)}</div>
+    ${imgHtml}
+    ${inputHtml}
+    ${bankSubmitBtn}
+    ${analysisHtml}
+  </div>`;
+}
+
+function collectPracticeAnswer(qID, qType) {
+  if (qType === 1 || qType === 2) {
+    const checked = document.querySelector(`input[name="pm_q_${qID}"]:checked`);
+    return { choices: checked ? [checked.value] : [] };
+  }
+  if (qType === 3) {
+    const checked = Array.from(document.querySelectorAll(`input[name="pm_q_${qID}"]:checked`)).map(el => el.value);
+    return { choices: checked };
+  }
+  const blanks = Array.from(document.querySelectorAll(`input[data-pm-fill="${qID}"]`)).map(el => el.value);
+  return { blanks };
+}
+
+async function submitPracticeBankAnswer(qID, qType) {
+  if (!state.curPractice) return;
+  const userAnswer = collectPracticeAnswer(qID, qType);
+  const res = await api('/api/student/theory/practice/answer', {
+    practice_id: state.curPractice.practice_id,
+    id: qID,
+    user_answer: userAnswer,
+  });
+  if (res.code !== 1) return toast(res.message || '提交失败', true);
+  toast(res.data.is_correct ? '回答正确！' : '回答错误，已展示解析', !res.data.is_correct);
+  openPracticeInfo(state.curPractice.practice_id);
+}
+
+async function submitPracticeMockAnswer(qID, mode) {
+  if (!state.curPractice) return;
+  const qType = mode === 'fill' ? 4 : (mode === 'multi' ? 3 : 2);
+  const userAnswer = collectPracticeAnswer(qID, qType);
+  const res = await api('/api/student/theory/practice/answer', {
+    practice_id: state.curPractice.practice_id,
+    id: qID,
+    user_answer: userAnswer,
+  });
+  if (res.code !== 1) {
+    toast(res.message || '保存失败', true);
+    if ((res.message || '').includes('自动交卷') || (res.message || '').includes('已结束')) {
+      openPracticeInfo(state.curPractice.practice_id);
+    }
+    return;
+  }
+  const badge = document.getElementById('pm-saved-' + qID);
+  if (badge) {
+    badge.textContent = res.data.answered ? '已保存' : '未作答';
+    badge.className = 'badge ' + (res.data.answered ? 'b-emerald' : 'b-slate');
+  }
+  document.getElementById('pmProgress').textContent = `已答 ${res.data.answered_count} / ${state.curPractice.question_count} · 对 ${res.data.correct_count}`;
+}
+
+async function finishCurrentPractice() {
+  if (!state.curPractice) return;
+  const isBank = state.curPractice.practice_type === 1;
+  const tip = isBank ? '确定结束本次题库练习吗？' : '确定立即交卷并统一判分吗？交卷后不可修改。';
+  if (!confirm(tip)) return;
+  const res = await api('/api/student/theory/practice/finish', { practice_id: state.curPractice.practice_id });
+  if (res.code !== 1) return toast(res.message || '结束练习失败', true);
+  toast(isBank ? '练习已结束！' : '模拟考试已交卷判分！');
+  renderPracticeModal(res.data);
+  loadPracticeList(1);
 }
 
 init();

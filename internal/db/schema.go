@@ -140,6 +140,7 @@ func InitSchema(gormDB *gorm.DB) error {
 			start_at timestamptz,
 			end_at timestamptz,
 			is_open boolean NOT NULL DEFAULT true,
+			auto_open_done boolean NOT NULL DEFAULT false,
 			external_exam_id varchar(64) NOT NULL DEFAULT '',
 			callback_url varchar(255) NOT NULL DEFAULT '',
 			create_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -286,6 +287,7 @@ func InitSchema(gormDB *gorm.DB) error {
 	columnMigrations := []ColumnMigration{
 		{Table: "exam_theory_user", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
 		{Table: "exam_theory_user_register", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
+		{Table: "exam_theory_exam", Column: "auto_open_done", Definition: "boolean NOT NULL DEFAULT false"},
 	}
 	for _, m := range columnMigrations {
 		if err := AddColumnIfMissing(gormDB, m.Table, m.Column, m.Definition); err != nil {
@@ -296,6 +298,7 @@ func InitSchema(gormDB *gorm.DB) error {
 	// 依赖增量列的索引在补列之后创建，确保老库升级不报错。
 	postMigrationStatements := []string{
 		`CREATE INDEX IF NOT EXISTS idx_et_user_dept ON exam_theory_user(dept_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_exam_auto_open ON exam_theory_exam(is_open, auto_open_done, start_at)`,
 	}
 	for _, stmt := range postMigrationStatements {
 		if err := gormDB.Exec(stmt).Error; err != nil {

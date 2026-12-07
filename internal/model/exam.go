@@ -27,6 +27,7 @@ type Exam struct {
 	StartAt        *time.Time `gorm:"column:start_at" json:"start_at,omitempty"`               // 考核开始时间（为空表示不限开始时间）
 	EndAt          *time.Time `gorm:"column:end_at" json:"end_at,omitempty"`                   // 考核截止时间（为空表示不限截止时间）
 	IsOpen         bool       `gorm:"column:is_open" json:"is_open"`                           // 是否开放答题（考务手动总开关）
+	AutoOpenDone   bool       `gorm:"column:auto_open_done" json:"-"`                          // 是否已完成到点自动开放（防止手动关闭后被重复打开）
 	ExternalExamID string     `gorm:"column:external_exam_id" json:"external_exam_id,omitempty"` // 外部宿主考核 ID（组件模式预留）
 	CallbackURL    string     `gorm:"column:callback_url" json:"callback_url,omitempty"`       // 成绩回调 Webhook 地址（组件模式预留）
 	CreateAt       time.Time  `gorm:"column:create_at" json:"create_at"`                       // 创建时间

@@ -29,6 +29,16 @@ type ServerConfig struct {
 	GinMode         string `mapstructure:"gin_mode"`          // Gin 运行模式：debug | release | test
 	ReadTimeoutSec  int    `mapstructure:"read_timeout_sec"`  // 请求读取超时（秒）
 	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"` // 响应写入超时（秒）
+	PublicBaseURL   string `mapstructure:"public_base_url"`   // 对外访问根地址（用于生成扫码直考二维码链接，如 https://exam.example.com）
+	EnableDebugPage *bool  `mapstructure:"enable_debug_page"` // 是否开启 /debug 联调原型页（未配置时 release 模式默认关闭，其余模式开启）
+}
+
+// DebugPageEnabled 判断是否启用 /debug 联调原型页（显式配置优先，否则在非 release 模式下默认开启）。
+func (s ServerConfig) DebugPageEnabled() bool {
+	if s.EnableDebugPage != nil {
+		return *s.EnableDebugPage
+	}
+	return strings.ToLower(strings.TrimSpace(s.GinMode)) != "release"
 }
 
 // DatabaseConfig 数据库连接与连接池配置。
@@ -54,6 +64,12 @@ type AuthConfig struct {
 	InitAdminAccount  string `mapstructure:"init_admin_account"`  // 首次启动初始化管理员账号
 	InitAdminPassword string `mapstructure:"init_admin_password"` // 首次启动初始化管理员密码
 	InitAdminName     string `mapstructure:"init_admin_name"`     // 首次启动初始化管理员姓名
+}
+
+// IsWeakJWTSecret 判断当前 JWT 密钥是否为空、过短（< 16 字节）或仍为示例模板占位值。
+func (a AuthConfig) IsWeakJWTSecret() bool {
+	secret := strings.TrimSpace(a.JWTSecret)
+	return len(secret) < 16 || secret == "change-me-in-production-exam-theory-secret"
 }
 
 // FileConfig 本地文件上传目录与对外访问前缀配置。

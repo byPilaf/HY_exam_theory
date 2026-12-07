@@ -1,8 +1,8 @@
 # `exam-theory` 核心工程设计与算法实战教程
 
-> 本文档提炼自 `exam-theory` 项目中的真实生产代码，旨在用**通俗类比 + 反面踩坑 + 源码逐行拆解 + 可复用模板**的方式，系统讲解项目中 5 个最值得沉淀和复用的工程/算法模式。
+> 本文档提炼自 `exam-theory` 项目中的真实生产代码，旨在用**通俗类比 + 反面踩坑 + 源码逐行拆解 + 可复用模板**的方式，系统讲解项目中 15 个最值得沉淀和复用的工程/算法模式。
 >
-> 无论是阅读本项目代码，还是在未来的 Go 后端项目中遇到「随机抽题/资源分配、小数精度、数据库事务、并发防死锁、解耦架构」等问题，都可以直接对照本文落地。
+> 无论是阅读本项目代码，还是在未来的 Go 后端项目中遇到「随机抽题/资源分配、小数精度、数据库事务、并发防死锁、超时补偿、定时任务防打架、批量回写、历史快照、延迟绑定、跨库升级、文件去重安全、树形防成环、跨库随机洗牌、防泄题视图裁剪、解耦架构」等问题，都可以直接对照本文落地。
 
 ---
 
@@ -13,7 +13,17 @@
 3. [第 3 章：`TxManager` + `Context` 事务透传 —— 告别层层传 `tx` 与全局单例](#第-3-章txmanager--context-事务透传--告别层层传-tx-与全局单例)
 4. [第 4 章：事务瘦身与固定锁顺序 —— 高并发下的性能与防死锁](#第-4-章事务瘦身与固定锁顺序--高并发下的性能与防死锁)
 5. [第 5 章：纯领域引擎 + 端口适配器 —— 零依赖单测与双模式演进](#第-5-章纯领域引擎--端口适配器--零依赖单测与双模式演进)
-6. [第 6 章：新项目落地速查清单](#第-6-章新项目落地速查清单)
+6. [第 6 章：哨兵错误 + 独立事务补偿 —— 消灭“超时自动交卷反被回滚”的经典坑](#第-6-章哨兵错误--独立事务补偿--消灭超时自动交卷反被回滚的经典坑)
+7. [第 7 章：定时任务与人工干预防打架 —— 一次性状态锁 + 惰性触发](#第-7-章定时任务与人工干预防打架--一次性状态锁--惰性触发)
+8. [第 8 章：按值分桶批量更新 —— 消灭事务内 N+1 逐条 UPDATE](#第-8-章按值分桶批量更新--消灭事务内-n1-逐条-update)
+9. [第 9 章：三层不可变快照 —— 历史单据零失真与精简冻结](#第-9-章三层不可变快照--历史单据零失真与精简冻结)
+10. [第 10 章：双键延迟绑定 —— 先导入名单、后注册登录自动对齐](#第-10-章双键延迟绑定--先导入名单后注册登录自动对齐)
+11. [第 11 章：跨库幂等增量补列 —— 兼容 PG / OpenGauss / MySQL 的平滑升级](#第-11-章跨库幂等增量补列--兼容-pg--opengauss--mysql-的平滑升级)
+12. [第 12 章：流式 SHA256 内容寻址去重 + 路径穿越防线](#第-12-章流式-sha256-内容寻址去重--路径穿越防线)
+13. [第 13 章：跨库随机抽样与防撞种子随机源](#第-13-章跨库随机抽样与防撞种子随机源)
+14. [第 14 章：无递归 SQL 的邻接表树形管理 —— 防成环与 BFS 子树收敛](#第-14-章无递归-sql-的邻接表树形管理--防成环与-bfs-子树收敛)
+15. [第 15 章：按状态分级的防泄题视图裁剪 —— 单源 DTO 协议隔离](#第-15-章按状态分级的防泄题视图裁剪--单源-dto-协议隔离)
+16. [第 16 章：新项目落地速查清单](#第-16-章新项目落地速查清单)
 
 ---
 
@@ -398,7 +408,344 @@ flowchart LR
 
 ---
 
-## 第 6 章：新项目落地速查清单
+## 第 6 章：哨兵错误 + 独立事务补偿 —— 消灭“超时自动交卷反被回滚”的经典坑
+
+> 核心源码：`internal/service/theory_attempt_service.go`（`errAttemptExpired`、`SaveAnswer`、`StartAttempt`）、`internal/service/theory_practice_service.go`（`errPracticeExpired`、`SavePracticeAnswer`）
+
+### 6.1 隐蔽的事务回滚陷阱
+
+假设考生正在答题，在截止时间过后的第 1 秒点了一下“保存本题作答”。最容易写出的**错误代码**是：
+
+```go
+err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+	attempt, _ := s.attempts.GetByIDForUpdate(txCtx, attemptID)
+	if attempt.DeadlineAt != nil && !time.Now().Before(*attempt.DeadlineAt) {
+		// ❌ 致命错误：在这里结算交卷，然后 return BizError！
+		_, _, _ = s.settleAttempt(txCtx, attemptID, model.SubmitTypeTimeout)
+		return NewBizError("已超过答题截止时间，系统已自动交卷")
+	}
+	// ... 正常保存作答
+})
+```
+
+**为什么会翻车？**
+因为 `s.tx.InTx` 只要收到回调函数返回了**非 `nil` 的 error**，就会自动执行 **`ROLLBACK`**！而 `settleAttempt` 复用了外层事务 `txCtx`，结果你辛辛苦苦判完分、写完总分，最后因为返回了 `NewBizError(...)`，**整个自动交卷被数据库一把回滚了**！前端弹出“已自动交卷”，刷新一看答卷还是“进行中”。
+
+### 6.2 本项目正解：哨兵错误跳出 + 事务外独立提交
+
+```go
+// 定义包内私有哨兵错误
+var errAttemptExpired = errors.New("attempt_expired")
+
+err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+	attempt, err := s.attempts.GetByIDForUpdate(txCtx, attemptID)
+	...
+	if attempt.DeadlineAt != nil && !now.Before(*attempt.DeadlineAt) {
+		// 1. 事务内不做写操作，直接用哨兵错误干净结束当前事务
+		return errAttemptExpired
+	}
+	// ... 正常保存作答
+	return nil
+})
+
+// 2. 跳出外层事务后，捕获哨兵错误，开启“独立事务”完成超时结算并真正 COMMIT
+if errors.Is(err, errAttemptExpired) {
+	_, _, _ = s.settleAttempt(ctx, attemptID, model.SubmitTypeTimeout)
+	return nil, NewBizError("已超过答题截止时间，系统已自动交卷")
+}
+```
+
+```mermaid
+sequenceDiagram
+    participant C as 考生请求 SaveAnswer
+    participant T1 as 事务 1 (保存作答)
+    participant T2 as 事务 2 (超时结算)
+
+    C->>T1: BEGIN + 锁答卷
+    T1-->>C: 发现超时 → return errAttemptExpired (安全退出)
+    C->>T2: BEGIN + settleAttempt(SubmitTypeTimeout)
+    T2->>T2: 判分 + 写总分 + COMMIT ✅
+    C-->>C: 返回 BizError("已超时，系统已自动交卷")
+```
+
+### 6.3 还能用在哪些场景？
+凡是**“写操作校验失败的同时，需要把某种状态变更真正持久化”**的场景，都必须用这种模式：
+- 订单支付校验发现订单已过期 → 事务外独立关单释放库存，再返回“订单已超时关闭”；
+- 优惠券核销发现已过有效期 → 事务外独立置为“已过期”，再提示用户；
+- 登录连续输错密码达到上限 → 事务外独立递增失败计数/锁定账号，再返回“密码错误”。
+
+---
+
+## 第 7 章：定时任务与人工干预防打架 —— 一次性状态锁 + 惰性触发
+
+> 核心源码：`internal/service/theory_exam_service.go`（`resolveExamOpenOnCreate`、`resolveExamOpenOnUpdate`、`StartAutoOpenLoop`）、`internal/repo/exam_repo.go`（`AutoOpenDueExams`、`UpdateOpen`）
+
+### 7.1 定时任务最容易踩的“跟人打架”坑
+
+需求：创建考核时如果填了未来开始时间 `start_at = 09:00`，默认暂不开放（`is_open = false`），到了 `09:00` 后台定时协程自动把它改成 `is_open = true`。
+
+如果只靠一个字段 `is_open` 来扫：
+```sql
+-- ❌ 反面教材：只要没开放且到点就打开
+UPDATE exam_theory_exam SET is_open = true
+WHERE is_open = false AND start_at <= CURRENT_TIMESTAMP;
+```
+**灾难场景**：`09:00` 系统自动开放了考试；`09:05` 考场突发状况，考务老师手动点“关闭考试”（`is_open = false`）；结果 **10 秒后定时协程一觉醒来，又把它悄悄打开了**！
+
+### 7.2 本项目正解：一次性状态锁 `auto_open_done` + 三重保障
+
+引入一个极简布尔列 `auto_open_done`（是否已完成到点自动开放），规则只有 4 条：
+1. **新建预约未来时间**：`is_open = false, auto_open_done = false`（进入自动开放队列）；
+2. **定时任务到点触发**：只扫 `is_open = false AND auto_open_done = false AND start_at <= CURRENT_TIMESTAMP AND (end_at IS NULL OR end_at > CURRENT_TIMESTAMP)`，命中后同时置 `is_open = true, auto_open_done = true`；
+3. **考务手动开关（`UpdateOpen`）**：无论手动开还是手动关，一律置 `auto_open_done = true` —— **人工操作具有最高优先级，定时任务绝不覆盖**；
+4. **改期至未来（`UpdateExam`）**：如果编辑时把未开放考核的 `start_at` 改到了新的未来时间，自动重置 `auto_open_done = false`，重新纳入队列。
+
+同时，所有后台定时任务（到点自动开放 + 超时自动交卷）统一采用**“三重保障”**：
+- **启动补偿**：服务启动时立即执行一次 `runOnce()`，弥补重启停机期间错过的整点；
+- **周期兜底**：每 10 秒 `time.NewTicker` 扫描一次，优雅退出时通过 `ctx.Done()` 立即停止；
+- **请求入口惰性触发**：在 `ResolveExam` / `GetAttemptInfo` 等关键读入口，若发现答卷已过 `deadline_at`，不等后台 10 秒轮询，**当场触发幂等结算**，让前端 0 延迟看到正确状态。
+
+---
+
+## 第 8 章：按值分桶批量更新 —— 消灭事务内 N+1 逐条 UPDATE
+
+> 核心源码：`internal/repo/attempt_repo.go`（`BatchUpdateQuestionGrades`）、`internal/repo/practice_repo.go`（`BatchUpdateQuestionGrades`）
+
+### 8.1 为什么交卷判分不能循环 `UPDATE`？
+
+一份试卷通常有 50–100 道题，交卷时要把每道题的 `is_correct`（对/错）和 `got_score`（实得分）写回 `exam_theory_attempt_question`：
+- **反面做法 A（循环逐条 UPDATE）**：100 道题发 100 次 SQL 往返，在事务里把连接和行锁占住几十到上百毫秒，千人同时交卷直接拖垮数据库；
+- **反面做法 B（手拼 `CASE WHEN ... END`）**：SQL 冗长易错，且参数过多时容易撞上 PG/OpenGauss 占位符上限或不同数据库的方言差异。
+
+### 8.2 本项目正解：按结果分桶，100 题压缩成 2~4 条标准 SQL
+
+观察考试判分的天然特征：
+- 所有**答错的题**，结果完全一样：`is_correct = false, got_score = 0`；
+- 所有**答对的题**，分值种类其实极少（通常只有 1 分、2 分、5 分这几种）。
+
+因此在内存中按 `(is_correct, Cents(got_score))` 分桶：
+
+```go
+wrongIDs := make([]string, 0)
+correctByCents := make(map[int64][]string)
+scoreByCents := make(map[int64]float64)
+
+for _, p := range patches {
+	if !p.IsCorrect {
+		wrongIDs = append(wrongIDs, p.ID)
+		continue
+	}
+	c := theory.Cents(p.GotScore)
+	correctByCents[c] = append(correctByCents[c], p.ID)
+	scoreByCents[c] = theory.Round2(p.GotScore)
+}
+// 1 条 SQL 批量写全部错题
+if len(wrongIDs) > 0 {
+	r.DB(ctx).Model(&model.AttemptQuestion{}).Where("id IN ?", wrongIDs).
+		Updates(map[string]any{"is_correct": false, "got_score": 0})
+}
+// 按分值分桶，每桶 1 条 SQL 批量写对题（通常仅 1~3 条）
+for cents, ids := range correctByCents {
+	r.DB(ctx).Model(&model.AttemptQuestion{}).Where("id IN ?", ids).
+		Updates(map[string]any{"is_correct": true, "got_score": scoreByCents[cents]})
+}
+```
+
+**效果**：100 道题从 **100 条 SQL 降至 2~4 条标准 SQL**，零方言依赖，PG 14 / OpenGauss 6.0.6 / MySQL 8 全兼容。
+
+---
+
+## 第 9 章：三层不可变快照 —— 历史单据零失真与精简冻结
+
+> 核心源码：`internal/service/theory_exam_service.go`（`buildFrozenPaperSnapshot`）、`internal/model/exam.go`、`internal/repo/attempt_repo.go`（`buildRecordQuery`）
+
+### 9.1 业务系统常见的“历史数据漂移”灾难
+
+如果成绩表只存 `exam_id`、`user_id`、`question_id`，展示时实时 `JOIN` 人员表、试卷表、题库表，迟早会遇到：
+- 考完试教员修订了题库里某道题的答案或删了题 → 历史答卷复盘对不上号；
+- 员工改名、调动部门、离职软删 → 去年的成绩单部门变了、甚至姓名变成空；
+- 未来接入组件模式时，外部宿主系统的人员库与本系统完全隔离。
+
+### 9.2 本项目正解：三层渐进式快照 + 精简冻结
+
+```mermaid
+flowchart LR
+    S1["第 1 层：建考核冻结试卷\nexam.paper_snapshot"] --> S2["第 2 层：配名单冻结考生\nparticipant(姓名/考号/证件号/部门)"]
+    S2 --> S3["第 3 层：开考冻结答卷\nattempt_question(题干/选项/答案/配图/分值)"]
+```
+
+两个值得借鉴的工程细节：
+1. **随机卷“精简冻结”而非全库复制**：题库可能有 5000 道题，但某场考试规则只抽“安全法规”知识点的 100 道候选题。`buildFrozenPaperSnapshot` 只把**至少命中一条规则的候选题目**写入 `FrozenQuestions`，既保证了考试完全脱离源题库独立运行，又避免了 `paper_snapshot` 膨胀。
+2. **历史记录查询完全脱钩主表**：`AttemptRepo.buildRecordQuery` 只联查 `exam_theory_attempt`、`exam_theory_exam`、`exam_theory_exam_participant` 三张自有快照表，**不 `JOIN` `exam_theory_user` 也不 `JOIN` `exam_theory_question`**，保证任意时刻导出历史成绩单 100% 还原当时现场。
+
+---
+
+## 第 10 章：双键延迟绑定 —— 先导入名单、后注册登录自动对齐
+
+> 核心源码：`internal/repo/exam_participant_repo.go`（`findByExamAndPrincipal`、`BindUserID`）、`internal/service/theory_attempt_service.go`（`ensureParticipantForStudent`）
+
+### 10.1 真实业务中的“鸡生蛋”顺序问题
+
+在考务实际操作中，常见流程并不是“先建好全部账号再配考试名单”，而是：
+- 考务先拿到一份 Excel 参训名单（只有姓名、身份证号、单位），直接导入本场考核；
+- 此时很多考生**还没在系统里注册账号**（所以名单表里的 `user_id` 为空）；
+- 考试当天，考生自助注册或通过外部 SSO 首次登录并扫码，系统怎么精准认出“你就是名单里的那个人”？
+
+### 10.2 本项目正解：内部主键 + 规范化业务对齐键 + 首次命中回填
+
+1. **双键并存**：名单表同时存 `user_id`（本系统内部 UUID）与 `identity_no`（跨系统业务对齐键，入库统一 `strings.ToUpper(strings.TrimSpace(...))`）；
+2. **导入时尽量预绑定**：Excel 导入名单时，事务外先按 `identity_no` 批量查一次 `exam_theory_user`，已建号的直接填上 `user_id`，未建号的先留空；
+3. **扫码/开考时延迟补绑**：查询时用 `WHERE exam_id = ? AND (user_id = ? OR identity_no = ?)`；一旦通过 `identity_no` 命中且 `participant.UserID == ""`，顺手调用 `BindUserID` 把 `principal.UserID` 补写回去。
+
+这一模式不仅让独立模式的“先导入名单、后注册参考”丝滑顺畅，也为阶段二组件模式对接外部宿主用户体系（JIT 懒同步）提前铺平了道路。
+
+---
+
+## 第 11 章：跨库幂等增量补列 —— 兼容 PG / OpenGauss / MySQL 的平滑升级
+
+> 核心源码：`internal/db/schema.go`（`columnMigrations`、`AddColumnIfMissing`、`postMigrationStatements`）
+
+### 11.1 为什么不能直接用 `AutoMigrate` 或 `ADD COLUMN IF NOT EXISTS`？
+
+- GORM 的 `AutoMigrate` 在 OpenGauss 6.0.6 上执行部分元数据探测和 `ALTER COLUMN` 时容易触发语法不兼容报错；
+- PostgreSQL 专属的 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` 在 **OpenGauss 6.0.6 和 MySQL 8 中均不支持**；
+- 如果为老库新增了一个带索引的字段（如 `exam_theory_user.dept_id` 或 `exam_theory_exam.auto_open_done`），直接把 `CREATE INDEX` 写在补列前面，老库启动就会直接报“列不存在”。
+
+### 11.2 本项目正解：三段式受控启动迁移
+
+```go
+// 第 1 段：CREATE TABLE IF NOT EXISTS（新库一步到位）
+// 第 2 段：通过标准 information_schema.columns 探测并幂等补列（老库平滑升级）
+func AddColumnIfMissing(gormDB *gorm.DB, tableName, columnName, columnDef string) error {
+	var count int64
+	query := `SELECT count(*) FROM information_schema.columns WHERE table_schema = CURRENT_SCHEMA() AND table_name = ? AND column_name = ?`
+	if gormDB.Dialector.Name() == "mysql" {
+		query = `SELECT count(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?`
+	}
+	if err := gormDB.Raw(query, tableName, columnName).Scan(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	return gormDB.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, tableName, columnName, columnDef)).Error
+}
+// 第 3 段：postMigrationStatements（依赖新增列的索引统一在补列之后创建）
+```
+
+只需在 `columnMigrations` 切片里追加一行 `{Table, Column, Definition}`，即可同时保证**全新部署**与**历史老库升级**在 PG 14、OpenGauss 6.0.6、MySQL 8 上全部零报错、幂等可重入。
+
+---
+
+## 第 12 章：流式 SHA256 内容寻址去重 + 路径穿越防线
+
+> 核心源码：`internal/storage/local.go`（`Save`）、`internal/service/file_service.go`（`Upload`、`sanitizeFileTip`）
+
+### 12.1 文件上传最容易踩的两个坑
+
+1. **重复文件反复落盘**：Excel 题库批量导入时，几十道消防标志题可能嵌入同一张示意图，或者教员重复上传同一份题图。如果每次都无脑生成新 UUID 落盘，磁盘与元数据表会迅速膨胀；
+2. **路径穿越漏洞（Path Traversal）**：接口允许前端传 `file_tip`（子目录名）和原始文件名，如果直接 `filepath.Join(baseDir, fileTip, originalName)`，恶意构造 `file_tip = "../../conf"` 就能把文件写到配置目录甚至覆盖系统文件。
+
+### 12.2 本项目正解：内容寻址复用 + `io.MultiWriter` + 白名单清洗
+
+1. **先算指纹再复用（内容寻址）**：`FileService.Upload` 先对内容计算 `SHA256`，查 `exam_theory_file` 的 `file_hash` 索引；命中则直接返回已有 `FileDTO`，**零磁盘写入、零冗余记录**。
+2. **单次流式双写（`local.go` L53-L58）**：底层 `LocalFileStore.Save` 借助 Go 标准库 `io.MultiWriter`，一次流式拷贝同时完成落盘和哈希计算，且写失败时自动清理半成品文件：
+```go
+hasher := sha256.New()
+written, err := io.Copy(io.MultiWriter(dst, hasher), content)
+if err != nil {
+	_ = os.Remove(diskPath)
+	return nil, fmt.Errorf("写入文件失败: %w", err)
+}
+```
+3. **两道路径穿越防线**：
+   - `originalName = filepath.Base(originalName)` 剥离任何目录前缀，落盘文件名一律改用 `uuid.NewString() + ext`；
+   - `sanitizeFileTip` 仅保留 `[a-zA-Z0-9_-]` 并限制长度 ≤ 64，`LocalFileStore` 侧再兜底拦截 `..` 前缀，双重免疫路径穿越。
+
+---
+
+## 第 13 章：跨库随机抽样与防撞种子随机源
+
+> 核心源码：`internal/service/theory_paper_preview.go`（`newTheoryRand`）、`internal/service/theory_practice_service.go`（`selectPracticeBankQuestions`）
+
+### 13.1 两个隐蔽的随机抽题坑
+
+1. **数据库随机排序的方言分裂与性能坑**：PostgreSQL / OpenGauss 写 `ORDER BY RANDOM()`，MySQL 写 `ORDER BY RAND()` —— 不仅直接破坏跨库兼容，还会迫使数据库对全部候选行生成随机数后做全量排序；
+2. **高并发下的 `UnixNano` 撞种子坑**：很多项目在并发开考时写 `rand.New(rand.NewSource(time.Now().UnixNano()))`。在 Windows（时钟粒度较粗）或整点百人同时点击“开始考试”的瞬间，多个请求极易拿到**相同的纳秒时间戳**，导致不同考生抽到完全相同的题目顺序！
+
+### 13.2 本项目正解：确定性查询 + `crypto/rand` 播种 + 应用层洗牌
+
+```go
+// 使用操作系统加密随机源播种，彻底消灭并发撞种子
+func newTheoryRand() *mrand.Rand {
+	var b [8]byte
+	if _, err := crand.Read(b[:]); err == nil {
+		return mrand.New(mrand.NewSource(int64(binary.LittleEndian.Uint64(b[:]))))
+	}
+	return mrand.New(mrand.NewSource(time.Now().UnixNano()))
+}
+```
+题库刷题抽题时，数据库只按确定性索引顺序 `ORDER BY create_at ASC, question_id ASC` 返回候选集，应用层按需用 `rng.Shuffle(...)` 原地做 Fisher-Yates 洗牌再截取前 `limit` 题：
+- **100% 跨库零方言**：PG 14 / OpenGauss 6.0.6 / MySQL 8 SQL 完全一致；
+- **并发绝对独立**：每个请求持有独立 `*mrand.Rand` 实例（无全局锁竞争、不撞种子）。
+
+---
+
+## 第 14 章：无递归 SQL 的邻接表树形管理 —— 防成环与 BFS 子树收敛
+
+> 核心源码：`internal/service/dept_service.go`（`collectSubtreeIDsFromList`、`Update`）
+
+### 14.1 为什么不用 `WITH RECURSIVE`？
+
+组织部门树通常在几十到几千个节点之间（极轻量）。如果为了查某部门下的全部子孙部门去写数据库递归 CTE（`WITH RECURSIVE`），不仅在旧版国产库/MySQL 兼容性上容易踩坑，一旦存在脏数据成环还会把数据库 CPU 打满。
+
+### 14.2 本项目正解：全量轻查 + 内存 BFS（带 `visited` 护栏）+ 祖先链防成环
+
+1. **编辑父部门防成环（`dept_service.go` L215-L226）**：把新指定的 `parentID` 沿着父指针一路向上追溯到根，只要沿途碰到当前正在编辑的 `deptID`，立刻拦截报错“不能将当前部门的下级部门设为上级部门”：
+```go
+cur := parentID
+for cur != "" {
+	if cur == deptID {
+		return NewBizError("不能将当前部门的下级部门设为上级部门")
+	}
+	node, ok := byID[cur]
+	if !ok {
+		break
+	}
+	cur = node.ParentID
+}
+```
+2. **子树 ID 收集（BFS + `visited` 防脏数据死循环）**：筛选某部门及其全部下级人员时，在内存中用队列做 BFS，同时维护 `visited` 集合，即便历史数据异常出现环也能在 $O(N)$ 内安全结束；
+3. **改名同事务同步冗余**：部门改名时在同一事务内同步刷新人员表的冗余 `dept_name`，兼顾列表查询零 `JOIN` 性能与名称一致性。
+
+---
+
+## 第 15 章：按状态分级的防泄题视图裁剪 —— 单源 DTO 协议隔离
+
+> 核心源码：`internal/service/theory_attempt_service.go`（`buildAttemptQuestionDTO`）、`internal/service/theory_practice_service.go`（`buildPracticeQuestionDTO`、`buildPracticeDetailDTO`）
+
+### 15.1 前端隐藏 ≠ 安全
+
+考试/刷题系统最常见的安全事故是：**后端接口把 `answer` 和 `analysis` 全量返回给前端，只靠前端 `v-if="status === 2"` 隐藏** —— 考生打开浏览器 F12 看一眼 Network 响应就能直接抄满分。
+
+### 15.2 本项目正解：服务端 `reveal` 开关 + JSON `omitempty` 协议层裁剪
+
+无论是正式考试还是理论练习，都复用同一套题目 DTO，但对敏感字段统一标注 `omitempty` 且由服务端按业务状态决定是否填充：
+```go
+// 正式考试：仅在交卷/作废后或管理端查看时 reveal = true
+// 理论练习：
+revealAll := p.Status != model.PracticeStatusRunning
+for _, q := range qRows {
+	// 模拟练习进行中全程隐藏；题库刷题仅对已作答的单题即时揭晓；结束后全量揭晓
+	reveal := revealAll || (p.PracticeType == model.PracticeTypeBank && q.Answered)
+	questions = append(questions, buildPracticeQuestionDTO(q, reveal))
+}
+```
+当 `reveal == false` 时，`Answer`、`AnswerText`、`Analysis`、`IsCorrect`、`GotScore` 保持零值/`nil`，经 `omitempty` 序列化后**根本不会出现在 HTTP 响应 JSON 中**。既避免了维护“答题中 DTO / 复盘 DTO”两套重复结构体的维护成本，又从协议层彻底封死了抓包泄题。
+
+---
+
+## 第 16 章：新项目落地速查清单
 
 以后开新 Go 后端项目，可以直接对照这份清单避坑：
 
@@ -411,4 +758,14 @@ flowchart LR
 | **大批量导入 / 耗时操作** | 解析、预检、加密放事务外；事务内复检 + `CreateInBatches` | 事务内循环 `bcrypt` 和逐条 `INSERT` |
 | **跨多记录并发修改/删除** | 对主键 `sort.Strings` 排序后再 `FOR UPDATE` | 按请求原始乱序加锁导致死锁 |
 | **GORM 更新零值（`0`/`false`/`""`）** | `Updates(map[string]any{...})` 或 `Select(...).Updates(s)` | 裸调 `Updates(struct)` 静默忽略零值 |
+| **校验失败但需持久化状态变更** | 事务内返回哨兵错误，事务外独立事务补偿提交 | 事务内写库后返回 `BizError` 导致被回滚 |
+| **定时自动任务与人工开关共存** | 引入一次性状态锁（`auto_open_done`）+ 启动补偿 + 惰性触发 | 无状态轮询覆盖人工手动关闭操作 |
+| **事务内批量更新不同值** | 按值分桶（Group-by-Value）+ `WHERE id IN ?` 批量更新 | 事务内循环 N 次单条 `UPDATE` 或拼方言 SQL |
+| **历史单据/成绩防漂移** | 三层不可变快照（精简题池/人员快照/答卷明细），查询不 JOIN 主表 | 实时 JOIN 可变主表导致历史记录失真 |
+| **先导名单后建账号对齐** | `user_id` + 规范化业务对齐键（`identity_no`）双键匹配并延迟补绑 | 强依赖预先创建好内部 `user_id` |
+| **跨库平滑加字段（含国产库）** | 查 `information_schema.columns` 幂等补列 + 补列后建索引 | 生产直接跑 `AutoMigrate` 或 `ADD COLUMN IF NOT EXISTS` |
+| **文件上传去重与防路径穿越** | `SHA256` 内容寻址复用 + `io.MultiWriter` 流式双写 + 白名单清洗目录 | 重复落盘或直接拼接用户传入路径导致 `../` 穿越 |
+| **跨库随机抽样与高并发随机源** | 确定性 SQL + `crypto/rand` 播种独立 `math/rand` 应用层洗牌 | `ORDER BY RANDOM()/RAND()` 方言分裂或 `UnixNano` 撞种子 |
+| **中小规模树形结构管理** | 内存 BFS（带 `visited`）+ 祖先链防成环 + 改名同事务同步冗余 | 强依赖 `WITH RECURSIVE` 跨库踩坑或遗漏成环校验 |
+| **答题中防前端抓包泄题** | 服务端按状态传 `reveal` 开关 + JSON `omitempty` 协议层裁剪 | 后端全量返回答案与解析，仅靠前端隐藏 |
 | **架构解耦与可测性** | 核心算法抽纯包（零 DB/HTTP）+ 单方法端口接口 | 业务逻辑全写在 Handler 或强绑具体三方库 |
