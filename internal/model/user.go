@@ -28,6 +28,7 @@ type User struct {
 	DeptName     string     `gorm:"column:dept_name" json:"dept_name"`        // 所属部门/单位名称（冗余快照，便于列表展示与组件模式解耦）
 	Role         string     `gorm:"column:role" json:"role"`                  // 角色：admin 管理员 / manager 考务教员 / examinee 考生
 	Status       int16      `gorm:"column:status" json:"status"`              // 账号状态：1 正常 / 0 停用
+	TokenVersion int        `gorm:"column:token_version" json:"-"`            // 登录凭证版本号（改密/改角色/停用/删除时递增以立即失效旧 JWT）
 	CreateAt     time.Time  `gorm:"column:create_at" json:"create_at"`        // 创建时间
 	UpdateAt     time.Time  `gorm:"column:update_at" json:"update_at"`        // 更新时间
 	DeleteAt     *time.Time `gorm:"column:delete_at" json:"-"`                // 软删除时间（为空表示未删除）

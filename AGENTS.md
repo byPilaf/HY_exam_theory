@@ -26,7 +26,7 @@
 | **Go Module** | `exam-theory`（或按实际 Git 仓库路径调整） |
 | **Web 框架** | Gin（`github.com/gin-gonic/gin`） |
 | **配置与日志** | Viper + pflag（YAML），Zap 日志 |
-| **前端定位** | **不做正式业务前端**（由专门前端同学开发）；本仓库聚焦 Go 后端 API、OpenAPI 3.0 文档（`api-spec/`），最多提供极简接口联调测试页 |
+| **前端定位** | **不做正式业务前端**（由专门前端同学开发）；本仓库聚焦 Go 后端 API、OpenAPI 3.0 文档（`docs/apifox/exam-theory.openapi.json`，配套 `sync_apifox.mjs` 同步 Apifox），提供零构建联调测试页（`/debug`，`release` 模式默认关闭） |
 | **数据表前缀** | 所有表名**统一以 `exam_theory_` 开头** |
 | **主键规范** | 所有表主键统一为 **UUID**（由 Go 应用层 `github.com/google/uuid` 生成，不依赖数据库自增或 `gen_random_uuid()`） |
 | **目标数据库** | **PostgreSQL 14**、**OpenGauss 6.0.6**（PG 兼容模式）；预留小概率兼容 **MySQL 8** 的能力 |
@@ -53,7 +53,7 @@
    - 时间列统一用 `timestamp` / `timestamptz`（Go `time.Time`），时间格式化全部在 Go 侧完成；倒计时以数据库 `CURRENT_TIMESTAMP` 为基准计算或统一由应用层写入 `deadline_at` 后对比数据库当前时间。
 5. **并发控制与查询方言**：
    - 禁止使用 `pg_advisory_xact_lock`、`ON CONFLICT`、`LATERAL`、`FILTER (WHERE)`、`ILIKE`。
-   - 并发互斥统一使用标准事务行锁 `clause.Locking{Strength: "UPDATE"}`（`SELECT ... FOR UPDATE`）；幂等写入统一“锁行 → 先查后插/改”；模糊搜索用 `LIKE`（如需忽略大小写统一用 `LOWER(col) LIKE ?`）。
+   - 并发互斥统一使用标准事务行锁 `clause.Locking{Strength: "UPDATE"}`（`SELECT ... FOR UPDATE`）；幂等写入统一“锁行 → 先查后插/改”；模糊搜索统一使用 `LOWER(col) LIKE ? ESCAPE '!'`（配合 `repo.LikePattern` 转义 `%`/`_`/`!`，三库行为完全一致）。
 6. **软删除与唯一性**：软删除使用 `delete_at`（允许为空）；名称唯一性在事务内由应用层按 `delete_at IS NULL` 校验，不强依赖数据库部分唯一索引（兼容 MySQL）。
 
 ### 3.3 GORM v2 零值避坑铁律
@@ -109,7 +109,9 @@
 
 | 表名 | 职责 | 关键字段说明 |
 | :--- | :--- | :--- |
-| `exam_theory_user` | 人员主表 / 组件镜像表 | `user_id(PK)`, `source('local'/'host')`, `external_id`, `identity_no(UK)`, `account`, `password_hash`, `name`, `dept_name`, `role('admin'/'manager'/'examinee')`, `status` |
+| `exam_theory_dept` | 精简版部门/单位树 | `dept_id(PK)`, `parent_id`, `dept_name`, `dept_sort` |
+| `exam_theory_user` | 人员主表 / 组件镜像表 | `user_id(PK)`, `source('local'/'host')`, `external_id`, `identity_no`, `account`, `password_hash`, `name`, `dept_id`, `dept_name`, `role('admin'/'manager'/'examinee')`, `status`, `token_version` |
+| `exam_theory_user_register` | 自助注册申请与审批表 | `register_id(PK)`, `account`, `identity_no`, `password_hash`, `name`, `dept_id`, `dept_name`, `role`, `audit_status(0待审/1通过/2驳回)`, `audit_remark`, `audit_user_id`, `audit_user_name`, `audit_at`, `created_user_id` |
 | `exam_theory_file` | 题图等附件元数据 | `file_id(PK)`, `file_name`, `file_type`, `file_size`, `file_path`, `file_hash` |
 | `exam_theory_bank` | 题库 | `bank_id(PK)`, `bank_name`, `bank_detail` |
 | `exam_theory_knowledge` | 知识点 | `knowledge_id(PK)`, `bank_id`, `knowledge_name`, `knowledge_sort` |
@@ -117,9 +119,9 @@
 | `exam_theory_paper` | 试卷模板（固定/随机） | `paper_id(PK)`, `bank_id`, `paper_name`, `paper_detail`, `total_score`, `grade_scale`, `excellent_score`, `good_score`, `pass_score`, `duration_seconds`, `paper_mode` |
 | `exam_theory_paper_question` | 固定卷题目明细 | `id(PK)`, `paper_id`, `question_id`, `score`, `question_sort` |
 | `exam_theory_paper_rule` | 随机卷抽题规则 | `rule_id(PK)`, `paper_id`, `question_type`, `knowledge_ids(text)`, `default_scores(text)`, `pick_count`, `score_each`, `rule_sort` |
-| `exam_theory_exam` | **独立考核场次（直绑试卷）** | `exam_id(PK)`, `title`, `description`, `paper_id`, `paper_snapshot(text)`, `entry_code(UK)`, `access_mode('whitelist'/'open')`, `start_at`, `end_at`, `is_open`, `external_exam_id`, `callback_url` |
+| `exam_theory_exam` | **独立考核场次（直绑试卷）** | `exam_id(PK)`, `title`, `description`, `paper_id`, `paper_snapshot(text)`, `entry_code(UK)`, `access_mode('whitelist'/'open')`, `start_at`, `end_at`, `is_open`, `auto_open_done`, `external_exam_id`, `callback_url` |
 | `exam_theory_exam_participant` | **本场考生名单快照** | `participant_id(PK)`, `exam_id`, `user_id`, `identity_no`, `user_name`, `user_code`, `dept_name`, `external_user_id` |
-| `exam_theory_attempt` | 正式考试答卷 | `attempt_id(PK)`, `exam_id`, `participant_id`, `user_id`, `status(1进行中/2已交卷/3已作废)`, `paper_snapshot(text)`, `total_score`, `question_count`, `start_at`, `deadline_at`, `submit_at`, `submit_type`, `score`, `level_code`, `void_reason`, `void_user`, `void_at` |
+| `exam_theory_attempt` | 正式考试答卷 | `attempt_id(PK)`, `exam_id`, `participant_id`, `user_id`, `status(1进行中/2已交卷/3已作废)`, `paper_snapshot(text，仅精简元数据)`, `total_score`, `question_count`, `start_at`, `deadline_at`, `submit_at`, `submit_type`, `score`, `level_code`, `void_reason`, `void_user`, `void_at` |
 | `exam_theory_attempt_question` | 答卷题目与作答快照 | `id(PK)`, `attempt_id`, `question_id`, `question_sort`, `question_type`, `knowledge_name`, `stem`, `image_file_id`, `image_path`, `question_options(text)`, `question_answer(text)`, `analysis`, `score`, `user_answer(text)`, `answer_at`, `is_correct`, `got_score` |
 | `exam_theory_practice` | 理论练习（刷题/模拟） | `practice_id(PK)`, `user_id`, `practice_type`, `status`, `bank_id`, `bank_name`, `paper_id`, `paper_name`, `grade_scale`, `pass_score`, `good_score`, `excellent_score`, `total_score`, `duration_seconds`, `question_count`, `answered_count`, `correct_count`, `requested_count`, `score`, `level_code`, `config(text)`, `start_at`, `deadline_at`, `finish_at` |
 | `exam_theory_practice_question` | 理论练习题目明细 | `id(PK)`, `practice_id`, `question_id`, `question_sort`, `question_type`, `knowledge_name`, `stem`, `image_file_id`, `image_path`, `question_options(text)`, `question_answer(text)`, `analysis`, `score`, `user_answer(text)`, `answered`, `is_correct`, `got_score`, `answer_at` |
@@ -131,20 +133,20 @@
 ## 6. 新增核心流程：考核二维码扫码直考
 
 1. **生成与管理**：
-   - 创建 `exam_theory_exam` 时自动生成随机唯一 `entry_code`（如 12 位字母数字短码）。
-   - 考务端展示/下载二维码，内容指向前端直达路由：`https://<host>/#/exam/join/<entry_code>`（不暴露内部 `exam_id`）。
+   - 创建 `exam_theory_exam` 时自动生成随机唯一 `entry_code`（12 位去易混字符短码）。
+   - 考务端展示/下载二维码，内容默认指向前端 Query 路由：`https://<host>/exam/join?entry_code=<entry_code>`（支持自定义 `base_url` / `join_path`，不暴露内部 `exam_id`）。
    - 支持**刷新 `entry_code`**（旧二维码立即失效）。
 2. **扫码进入与鉴权闭环**：
-   - 用户扫码打开 `/#/exam/join/<entry_code>`：
-     - **未登录**：自动跳转 `/#/login?redirect=/exam/join/<entry_code>`（组件模式则走 SSO/Ticket 静默登录），登录成功后自动回跳。
-     - **已登录**：调用后端 `POST /api/student/exam/resolve`（入参 `entry_code`）：
+   - 用户扫码打开 `/exam/join?entry_code=<entry_code>`：
+     - **未登录**：自动跳转登录页并携带回跳地址（组件模式则走 SSO/Ticket 静默登录），登录成功后自动回跳。
+     - **已登录**：调用后端 `POST /api/student/theory/exam/resolve`（入参 `entry_code`）：
        1. 校验考核是否存在、`is_open` 状态以及 `start_at ~ end_at` 时间窗；
-       2. 按 `Principal.UserID` 或 `Principal.IdentityNo` 匹配 `exam_theory_exam_participant`；
-       3. 若不在名单内：当 `access_mode == 'whitelist'`（默认）返回明确提示“您不在本场考核名单中”；当 `access_mode == 'open'`（预留）自动写入一条 participant 记录；
+       2. 按 `Principal.UserID`（优先）或 `Principal.IdentityNo` 匹配 `exam_theory_exam_participant`；
+       3. 若不在名单内：当 `access_mode == 'whitelist'`（默认）返回明确提示“您不在本场考核名单中”；当 `access_mode == 'open'` 时仅返回只读状态预览（不提前写库），待点击开考接口 `POST /api/student/theory/start` 且满足开考条件时再自动补录一条 participant 记录；
        4. 在名单内：
           - 未开考 → 返回考核基础信息（名称/时长/题量/总分），前端展示“开始考试”确认页；
           - 进行中（已有 `status=1` 答卷）→ 直接进入答题页并恢复已答题与剩余倒计时；
-          - 已交卷（`status=2`）→ 展示交卷状态与成绩结果。
+          - 已交卷（`status=2`）→ 展示交卷状态与成绩结果（**仅已交卷状态才下发标准答案与解析，进行中与已作废均严格隐藏**）。
 
 ---
 
@@ -153,15 +155,15 @@
 接口风格与字段命名**尽量贴近原仓库** `exam_platform`（参考 `api/admin/theory/theory.go`、`api/admin/theory/practice.go` 与 `api-spec/theory.openapi.json`），便于现有前端页面平滑迁移；同时剔除原平台无用/强耦合字段，补充简化考核与二维码所需字段，并保持命名规范一致。
 
 ### 7.1 统一协议约定
-- **响应信封**：沿用 `{code, message, error, data}`，`code = 1` 成功、`code = -1` 业务失败、`code = -2` 登录凭证无效/过期（见 `internal/api/response.go`）。
+- **响应信封**：沿用 `{code, message, error, data}`，`code = 1` 成功、`code = -1` 业务失败、`code = -2` 登录凭证无效/过期（见 `internal/api/response.go`；`error` 字段成功时省略，生产 `release` 模式隐藏底层错误详情并写入 Zap 日志）。
 - **请求方式**：业务接口统一使用 `POST` + JSON Body（文件上传用 `multipart/form-data`，下载/健康检查/静态文件可用 `GET`），动作路径沿用 `add / edit / del / list / info / import / preview / start / answer / submit / finish / export`。
 - **认证传递**：支持 `Authorization: Bearer <token>`、`Header: token`、以及 `Query: token`（兼容原前端与下载场景）。
 - **字段命名**：全量 `snake_case`；时间字段统一输出 `YYYY-MM-DD HH:mm:ss`；分页入参统一 `{page, page_size}`，出参统一 `{list, total, page, page_size}`。
 
 ### 7.2 路由规划（对比原项目保留 / 精简 / 新增）
 - **认证与文件**：
-  - `POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/password`
-  - `POST /api/upload_file`（题图上传，支持 `file_tip`）
+  - `POST /api/auth/login`、`POST /api/auth/register`、`POST /api/auth/dept/tree`、`GET /api/auth/me`、`POST /api/auth/password`
+  - `POST /api/upload_file`（仅 `admin`/`manager`，题图上传，强制图片白名单与内容头校验，支持 `file_tip`）
 - **人员管理（独立模式，仅 `admin` / `manager` 按需授权）**：
   - `POST /api/admin/user/add|edit|del|list|info|import|reset_password|status`
 - **题库 / 知识点 / 试题 / 试卷（与原项目 `/admin/theory/*` 保持高度一致）**：

@@ -105,8 +105,8 @@ func (r *BankRepo) List(ctx context.Context, filter BankListFilter) (*PageResult
 	q := r.DB(ctx).Model(&model.Bank{}).Where("delete_at IS NULL")
 
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
-		q = q.Where("LOWER(bank_name) LIKE ? OR LOWER(bank_detail) LIKE ?", like, like)
+		like := LikePattern(kw)
+		q = q.Where("LOWER(bank_name) LIKE ? ESCAPE '!' OR LOWER(bank_detail) LIKE ? ESCAPE '!'", like, like)
 	}
 
 	var total int64

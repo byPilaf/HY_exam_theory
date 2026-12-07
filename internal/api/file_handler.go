@@ -1,7 +1,9 @@
 package api
 
 import (
+	"errors"
 	"io"
+	"net/http"
 	"strings"
 
 	"exam-theory/internal/service"
@@ -21,8 +23,14 @@ func NewFileHandler(fileService *service.FileService) *FileHandler {
 
 // Upload 接收 multipart/form-data 上传文件，支持 file_tip 子目录与 SHA256 去重。
 func (h *FileHandler) Upload(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, service.MaxUploadFileSize+(1<<20))
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			Fail(c, "上传文件大小不能超过 20MB", err)
+			return
+		}
 		Fail(c, "请上传文件（字段名 file）", err)
 		return
 	}

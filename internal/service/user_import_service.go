@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
@@ -12,6 +13,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	maxUserImportRows         = 2000     // 单次人员 Excel 导入最大数据行数
+	maxUserImportUnzipBytes   = 50 << 20 // 人员导入 .xlsx 解压后总大小上限（50MB，防 Zip 炸弹）
+	maxUserImportUnzipXMLSize = 16 << 20 // 人员导入 .xlsx 单个 XML 解压上限（16MB）
 )
 
 // ImportUserRowError Excel 批量导入人员的逐行错误明细。
@@ -46,8 +53,10 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 		return nil, NewBizError("上传的 Excel 文件为空")
 	}
 	fallbackPwd := strings.TrimSpace(defaultPassword)
-	if fallbackPwd != "" && len(fallbackPwd) < minPasswordLength {
-		return nil, NewBizError(fmt.Sprintf("默认密码长度不能少于 %d 位", minPasswordLength))
+	if fallbackPwd != "" {
+		if err := validatePassword("默认密码", fallbackPwd); err != nil {
+			return nil, err
+		}
 	}
 
 	parsed, rowErrors, err := parseUserImportExcel(fileBytes, fallbackPwd, operator.HasAnyRole(port.RoleAdmin))
@@ -153,13 +162,23 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 	}, nil
 }
 
-// checkImportConflicts 检查待导入数据与数据库中未软删记录的账号/证件号冲突。
+// checkImportConflicts 检查待导入数据与数据库中未软删记录的账号/证件号冲突（含跨字段冲突）。
 func (s *UserService) checkImportConflicts(ctx context.Context, parsed []parsedImportUser, accounts, identityNos []string) ([]ImportUserRowError, error) {
-	existedAccounts, err := s.users.FindExistingAccounts(ctx, accounts)
+	allAccountsQuery := make([]string, 0, len(accounts)+len(identityNos))
+	allAccountsQuery = append(allAccountsQuery, accounts...)
+	allAccountsQuery = append(allAccountsQuery, identityNos...)
+
+	allIdentityQuery := make([]string, 0, len(identityNos)+len(accounts))
+	allIdentityQuery = append(allIdentityQuery, identityNos...)
+	for _, acc := range accounts {
+		allIdentityQuery = append(allIdentityQuery, strings.ToUpper(acc))
+	}
+
+	existedAccounts, err := s.users.FindExistingAccounts(ctx, allAccountsQuery)
 	if err != nil {
 		return nil, WrapBizError("校验账号冲突失败", err)
 	}
-	existedIDs, err := s.users.FindExistingIdentityNos(ctx, identityNos)
+	existedIDs, err := s.users.FindExistingIdentityNos(ctx, allIdentityQuery)
 	if err != nil {
 		return nil, WrapBizError("校验证件号冲突失败", err)
 	}
@@ -169,11 +188,15 @@ func (s *UserService) checkImportConflicts(ctx context.Context, parsed []parsedI
 		if item.account != "" {
 			if _, ok := existedAccounts[item.account]; ok {
 				reasons = append(reasons, fmt.Sprintf("登录账号 %q 已存在", item.account))
+			} else if _, ok := existedIDs[strings.ToUpper(item.account)]; ok {
+				reasons = append(reasons, fmt.Sprintf("登录账号 %q 与已有人员证件号冲突", item.account))
 			}
 		}
 		if item.identityNo != "" {
 			if _, ok := existedIDs[item.identityNo]; ok {
 				reasons = append(reasons, fmt.Sprintf("证件号 %q 已存在", item.identityNo))
+			} else if _, ok := existedAccounts[item.identityNo]; ok {
+				reasons = append(reasons, fmt.Sprintf("证件号 %q 与已有人员登录账号冲突", item.identityNo))
 			}
 		}
 		if len(reasons) > 0 {
@@ -188,9 +211,12 @@ func (s *UserService) checkImportConflicts(ctx context.Context, parsed []parsedI
 
 // parseUserImportExcel 解析人员导入 Excel 并完成逐行字段与文件内去重校验。
 func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin bool) ([]parsedImportUser, []ImportUserRowError, error) {
-	f, err := excelize.OpenReader(bytes.NewReader(fileBytes))
+	f, err := excelize.OpenReader(bytes.NewReader(fileBytes), excelize.Options{
+		UnzipSizeLimit:    maxUserImportUnzipBytes,
+		UnzipXMLSizeLimit: maxUserImportUnzipXMLSize,
+	})
 	if err != nil {
-		return nil, nil, NewBizError("无法解析 Excel 文件，请确认上传的是有效的 .xlsx 文件")
+		return nil, nil, NewBizError("无法解析 Excel 文件，请确认上传的是有效的 .xlsx 文件且体积未超限")
 	}
 	defer func() { _ = f.Close() }()
 
@@ -227,12 +253,17 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 	rowErrors := make([]ImportUserRowError, 0)
 	seenAccount := make(map[string]int)
 	seenIdentity := make(map[string]int)
+	nonBlankRows := 0
 
 	for i := 1; i < len(rows); i++ {
 		excelRow := i + 1
 		row := rows[i]
 		if isBlankRow(row) {
 			continue
+		}
+		nonBlankRows++
+		if nonBlankRows > maxUserImportRows {
+			return nil, nil, NewBizError(fmt.Sprintf("单次最多导入 %d 名人员，请拆分 Excel 后分批导入", maxUserImportRows))
 		}
 
 		name := cellValue(row, colIdx, "name")
@@ -246,12 +277,23 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 		reasons := make([]string, 0)
 		if name == "" {
 			reasons = append(reasons, "姓名不能为空")
+		} else if utf8.RuneCountInString(name) > 64 {
+			reasons = append(reasons, "姓名不能超过 64 个字符")
 		}
 		if account == "" && identityNo == "" {
 			reasons = append(reasons, "账号与证件号至少填写一项")
 		}
 		if account == "" && identityNo != "" {
 			account = identityNo
+		}
+		if utf8.RuneCountInString(account) > 64 {
+			reasons = append(reasons, "登录账号不能超过 64 个字符")
+		}
+		if utf8.RuneCountInString(identityNo) > 64 {
+			reasons = append(reasons, "证件号不能超过 64 个字符")
+		}
+		if utf8.RuneCountInString(deptName) > 200 {
+			reasons = append(reasons, "所属部门不能超过 200 个字符")
 		}
 
 		role, ok := parseImportRole(roleRaw)
@@ -277,8 +319,8 @@ func parseUserImportExcel(fileBytes []byte, fallbackPwd string, canAssignAdmin b
 				pwd = defaultImportPassword
 			}
 		}
-		if len(pwd) < minPasswordLength {
-			reasons = append(reasons, fmt.Sprintf("密码长度不能少于 %d 位", minPasswordLength))
+		if err := validatePassword("密码", pwd); err != nil {
+			reasons = append(reasons, err.Error())
 		}
 
 		if account != "" {

@@ -93,4 +93,6 @@ type StoredFile struct {
 type FileStore interface {
 	// Save 保存上传文件到指定业务子目录并返回落盘元数据。
 	Save(ctx context.Context, subDir, originalName string, content io.Reader) (*StoredFile, error)
+	// Delete 删除已落盘文件（用于元数据写库失败回滚，文件不存在时视为成功）。
+	Delete(ctx context.Context, filePath string) error
 }

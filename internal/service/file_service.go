@@ -4,9 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
@@ -16,7 +22,18 @@ import (
 const (
 	// MaxUploadFileSize 单个上传文件允许的最大字节数（20MB）。
 	MaxUploadFileSize = 20 << 20
+	maxFileNameRunes  = 255
 )
+
+// allowedImageExts 通用文件上传允许的图片扩展名白名单（严格禁止 html/svg/js/txt 等非安全图片格式）。
+var allowedImageExts = map[string]struct{}{
+	".png":  {},
+	".jpg":  {},
+	".jpeg": {},
+	".gif":  {},
+	".bmp":  {},
+	".webp": {},
+}
 
 // FileService 上传文件业务服务（支持按 SHA256 去重与持久化元数据）。
 type FileService struct {
@@ -63,8 +80,16 @@ func (s *FileService) Upload(ctx context.Context, fileTip, originalName string, 
 	}
 	originalName = strings.TrimSpace(filepath.Base(originalName))
 	if originalName == "" || originalName == "." {
-		originalName = "file"
+		return nil, NewBizError("上传文件名无效")
 	}
+	ext := strings.ToLower(filepath.Ext(originalName))
+	if _, ok := allowedImageExts[ext]; !ok {
+		return nil, NewBizError("仅支持上传 png/jpg/jpeg/gif/bmp/webp 格式图片")
+	}
+	if err := validateUploadedImageContent(ext, content); err != nil {
+		return nil, err
+	}
+	originalName = truncateFileName(originalName, maxFileNameRunes)
 
 	sum := sha256.Sum256(content)
 	fileHash := hex.EncodeToString(sum[:])
@@ -91,10 +116,63 @@ func (s *FileService) Upload(ctx context.Context, fileTip, originalName string, 
 		FileHash: stored.FileHash,
 	}
 	if err := s.files.Create(ctx, record); err != nil {
+		_ = s.store.Delete(ctx, stored.FilePath)
 		return nil, WrapBizError("记录文件元数据失败", err)
 	}
 	dto := ToFileDTO(*record)
 	return &dto, nil
+}
+
+// validateUploadedImageContent 校验上传图片字节流与声明扩展名是否真实一致，防止伪造后缀上传脚本。
+func validateUploadedImageContent(ext string, content []byte) error {
+	switch ext {
+	case ".png", ".jpg", ".jpeg", ".gif":
+		_, format, err := image.DecodeConfig(bytes.NewReader(content))
+		if err != nil {
+			return NewBizError("上传图片内容无效或已损坏")
+		}
+		if ext == ".png" && format != "png" {
+			return NewBizError("文件内容与 .png 扩展名不匹配")
+		}
+		if (ext == ".jpg" || ext == ".jpeg") && format != "jpeg" {
+			return NewBizError("文件内容与 JPEG 扩展名不匹配")
+		}
+		if ext == ".gif" && format != "gif" {
+			return NewBizError("文件内容与 .gif 扩展名不匹配")
+		}
+		return nil
+	case ".bmp":
+		if len(content) < 54 || content[0] != 'B' || content[1] != 'M' {
+			return NewBizError("文件内容与 .bmp 扩展名不匹配")
+		}
+		dibSize := binary.LittleEndian.Uint32(content[14:18])
+		if dibSize < 12 || dibSize > 124 {
+			return NewBizError("无效的 BMP 图片头")
+		}
+		return nil
+	case ".webp":
+		if len(content) < 12 || string(content[:4]) != "RIFF" || string(content[8:12]) != "WEBP" {
+			return NewBizError("文件内容与 .webp 扩展名不匹配")
+		}
+		return nil
+	default:
+		return NewBizError("不支持的文件类型")
+	}
+}
+
+// truncateFileName 按最大字符数截断原始文件名并保留扩展名，避免超过数据库字段长度限制。
+func truncateFileName(name string, maxRunes int) string {
+	if utf8.RuneCountInString(name) <= maxRunes {
+		return name
+	}
+	ext := filepath.Ext(name)
+	extRunes := utf8.RuneCountInString(ext)
+	if extRunes >= maxRunes {
+		return string([]rune(name)[:maxRunes])
+	}
+	stem := strings.TrimSuffix(name, ext)
+	keep := maxRunes - extRunes
+	return string([]rune(stem)[:keep]) + ext
 }
 
 // sanitizeFileTip 清洗上传子目录提示名，仅保留字母、数字、下划线和连字符，防止路径穿越。

@@ -176,6 +176,12 @@ func (s *TheoryExamService) CreateExam(ctx context.Context, in ExamSaveInput) (*
 		return nil, err
 	}
 
+	// 事务外预先构建冻结试卷快照（全库加载试题 + 二分图校验 + 序列化），缩短事务持锁时间。
+	snapshotJSON, err := s.buildFrozenPaperSnapshot(ctx, validated.PaperID)
+	if err != nil {
+		return nil, err
+	}
+
 	var created model.Exam
 	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
 		exists, err := s.exams.ExistsByTitle(txCtx, validated.Title, "")
@@ -184,11 +190,6 @@ func (s *TheoryExamService) CreateExam(ctx context.Context, in ExamSaveInput) (*
 		}
 		if exists {
 			return NewBizError(fmt.Sprintf("考核名称 %q 已存在", validated.Title))
-		}
-
-		snapshotJSON, err := s.buildFrozenPaperSnapshot(txCtx, validated.PaperID)
-		if err != nil {
-			return err
 		}
 
 		entryCode, err := s.allocateUniqueEntryCode(txCtx, "")
@@ -231,6 +232,15 @@ func (s *TheoryExamService) UpdateExam(ctx context.Context, in ExamSaveInput) (*
 		return nil, err
 	}
 
+	// 若更换了绑定试卷，先在事务外预构建快照，减少持有 exam 行锁的时间。
+	var prebuiltSnapshot string
+	if curExam, err := s.exams.GetByID(ctx, validated.ExamID); err == nil && validated.PaperID != curExam.PaperID {
+		prebuiltSnapshot, err = s.buildFrozenPaperSnapshot(ctx, validated.PaperID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
 		exam, err := s.exams.GetByIDForUpdate(txCtx, validated.ExamID)
 		if err != nil {
@@ -257,9 +267,13 @@ func (s *TheoryExamService) UpdateExam(ctx context.Context, in ExamSaveInput) (*
 			if activeCnt > 0 {
 				return NewBizError("本场考核已有进行中或已交卷的答卷，禁止更换试卷")
 			}
-			snapshotJSON, err = s.buildFrozenPaperSnapshot(txCtx, validated.PaperID)
-			if err != nil {
-				return err
+			if prebuiltSnapshot != "" {
+				snapshotJSON = prebuiltSnapshot
+			} else {
+				snapshotJSON, err = s.buildFrozenPaperSnapshot(txCtx, validated.PaperID)
+				if err != nil {
+					return err
+				}
 			}
 		}
 
@@ -500,6 +514,11 @@ func (s *TheoryExamService) StartAutoOpenLoop(ctx context.Context, interval time
 		interval = 10 * time.Second
 	}
 	runOnce := func() {
+		defer func() {
+			if rec := recover(); rec != nil && onError != nil && ctx.Err() == nil {
+				onError(fmt.Errorf("自动开放到期考核扫描发生 panic: %v", rec))
+			}
+		}()
 		runCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		affected, err := s.AutoOpenDueExams(runCtx)
@@ -566,8 +585,8 @@ func resolveExamOpenOnUpdate(exam *model.Exam, newStartAt, newEndAt *time.Time, 
 		if newStartAt != nil && now.Before(*newStartAt) && !isOpen {
 			// 重新设置了未来的开始时间且当前未开放，重新纳入到点自动开放队列。
 			autoOpenDone = false
-		} else if newStartAt != nil && !now.Before(*newStartAt) && (newEndAt == nil || now.Before(*newEndAt)) && !isOpen {
-			// 开始时间调整为已开始且未截止，自动开放。
+		} else if (newStartAt == nil || !now.Before(*newStartAt)) && (newEndAt == nil || now.Before(*newEndAt)) && !isOpen {
+			// 清空开始时间改为不限开始时间，或开始时间调整为已开始且未截止，自动开放。
 			isOpen = true
 			autoOpenDone = true
 		}
@@ -596,6 +615,14 @@ func (s *TheoryExamService) buildFrozenPaperSnapshot(ctx context.Context, paperI
 			return "", NewBizError("所选试卷不存在或已删除")
 		}
 		return "", WrapBizError("查询试卷失败", err)
+	}
+	if s.banks != nil {
+		if _, err := s.banks.GetByID(ctx, paper.BankID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return "", NewBizError("试卷所属题库不存在或已删除")
+			}
+			return "", WrapBizError("校验试卷所属题库失败", err)
+		}
 	}
 	def, err := s.paperService.BuildPaperDefinition(ctx, *paper)
 	if err != nil {
@@ -886,6 +913,10 @@ func examJoinPathWithRoute(route, entryCode string) string {
 	if p == "" {
 		p = "/exam/join"
 	}
+	// 拦截协议相对路径（//evil.com），避免开放重定向。
+	for strings.HasPrefix(p, "//") {
+		p = strings.TrimPrefix(p, "/")
+	}
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
@@ -897,19 +928,32 @@ func examJoinPathWithRoute(route, entryCode string) string {
 }
 
 // resolveExamJoinURL 按“入参 base_url > 配置 public_base_url > 请求 Host”优先级拼接完整扫码 URL。
+// 仅接受 http:// 或 https:// 协议（兼容内网任意 IP/端口），拦截 javascript:/data: 等伪协议。
 func (s *TheoryExamService) resolveExamJoinURL(reqBaseURL, fallbackBaseURL, joinRoute, entryCode string) string {
-	base := strings.TrimRight(strings.TrimSpace(reqBaseURL), "/")
+	base := sanitizeBaseURL(reqBaseURL)
 	if base == "" {
-		base = s.publicBaseURL
+		base = sanitizeBaseURL(s.publicBaseURL)
 	}
 	if base == "" {
-		base = strings.TrimRight(strings.TrimSpace(fallbackBaseURL), "/")
+		base = sanitizeBaseURL(fallbackBaseURL)
 	}
 	path := examJoinPathWithRoute(joinRoute, entryCode)
 	if base == "" {
 		return path
 	}
 	return base + path
+}
+
+func sanitizeBaseURL(raw string) string {
+	b := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if b == "" {
+		return ""
+	}
+	lower := strings.ToLower(b)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return ""
+	}
+	return b
 }
 
 // normalizeQRCodeSize 将二维码边长像素钳制到合理区间 [128, 1024]。

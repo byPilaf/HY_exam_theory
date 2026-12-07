@@ -249,9 +249,15 @@ func (r *AttemptRepo) BatchUpdateQuestionGrades(ctx context.Context, patches []Q
 	return nil
 }
 
-// MarkSubmitted 将答卷更新为已交卷状态并写入总分与评定等级。
-func (r *AttemptRepo) MarkSubmitted(ctx context.Context, attemptID string, submitAt time.Time, submitType int16, score float64, levelCode string) error {
-	return r.DB(ctx).Model(&model.Attempt{}).
+// DueTimeoutItem 描述一条待超时结算记录的游标项（用于后台分批排空并跳过异常毒丸项）。
+type DueTimeoutItem struct {
+	ID         string    `gorm:"column:id"`          // 主键 ID
+	DeadlineAt time.Time `gorm:"column:deadline_at"` // 截止时间
+}
+
+// MarkSubmitted 将答卷更新为已交卷状态并写入总分与评定等级，返回实际受影响行数。
+func (r *AttemptRepo) MarkSubmitted(ctx context.Context, attemptID string, submitAt time.Time, submitType int16, score float64, levelCode string) (int64, error) {
+	res := r.DB(ctx).Model(&model.Attempt{}).
 		Where("attempt_id = ? AND status = ?", attemptID, model.AttemptStatusRunning).
 		Updates(map[string]any{
 			"status":      model.AttemptStatusSubmitted,
@@ -260,12 +266,13 @@ func (r *AttemptRepo) MarkSubmitted(ctx context.Context, attemptID string, submi
 			"score":       score,
 			"level_code":  levelCode,
 			"update_at":   time.Now(),
-		}).Error
+		})
+	return res.RowsAffected, res.Error
 }
 
-// MarkVoided 将答卷标记为已作废并记录作废原因与操作人。
-func (r *AttemptRepo) MarkVoided(ctx context.Context, attemptID, reason, voidUser string, voidAt time.Time) error {
-	return r.DB(ctx).Model(&model.Attempt{}).
+// MarkVoided 将答卷标记为已作废并记录作废原因与操作人，返回实际受影响行数。
+func (r *AttemptRepo) MarkVoided(ctx context.Context, attemptID, reason, voidUser string, voidAt time.Time) (int64, error) {
+	res := r.DB(ctx).Model(&model.Attempt{}).
 		Where("attempt_id = ? AND status <> ?", attemptID, model.AttemptStatusVoided).
 		Updates(map[string]any{
 			"status":      model.AttemptStatusVoided,
@@ -273,23 +280,39 @@ func (r *AttemptRepo) MarkVoided(ctx context.Context, attemptID, reason, voidUse
 			"void_user":   voidUser,
 			"void_at":     voidAt,
 			"update_at":   time.Now(),
-		}).Error
+		})
+	return res.RowsAffected, res.Error
 }
 
 // ListDueTimeoutIDs 查询已到达或超过截止时间的进行中答卷 ID 列表（基于数据库 CURRENT_TIMESTAMP）。
 func (r *AttemptRepo) ListDueTimeoutIDs(ctx context.Context, limit int) ([]string, error) {
+	items, err := r.ListDueTimeoutItemsAfter(ctx, nil, "", limit)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids, nil
+}
+
+// ListDueTimeoutItemsAfter 按 (deadline_at, attempt_id) 游标分批查询已超时进行中答卷，避免单条坏数据阻塞整条队列。
+func (r *AttemptRepo) ListDueTimeoutItemsAfter(ctx context.Context, afterDeadline *time.Time, afterID string, limit int) ([]DueTimeoutItem, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	ids := make([]string, 0)
-	if err := r.DB(ctx).Model(&model.Attempt{}).
-		Where("status = ? AND deadline_at IS NOT NULL AND deadline_at <= CURRENT_TIMESTAMP", model.AttemptStatusRunning).
-		Order("deadline_at ASC, attempt_id ASC").
-		Limit(limit).
-		Pluck("attempt_id", &ids).Error; err != nil {
+	items := make([]DueTimeoutItem, 0)
+	q := r.DB(ctx).Model(&model.Attempt{}).
+		Select("attempt_id AS id, deadline_at").
+		Where("status = ? AND deadline_at IS NOT NULL AND deadline_at <= CURRENT_TIMESTAMP", model.AttemptStatusRunning)
+	if afterDeadline != nil && afterID != "" {
+		q = q.Where("(deadline_at > ? OR (deadline_at = ? AND attempt_id > ?))", *afterDeadline, *afterDeadline, afterID)
+	}
+	if err := q.Order("deadline_at ASC, attempt_id ASC").Limit(limit).Scan(&items).Error; err != nil {
 		return nil, err
 	}
-	return ids, nil
+	return items, nil
 }
 
 // ListRunningIDsByExam 查询指定考核场次内所有进行中答卷 ID（用于监考一键收卷）。
@@ -377,13 +400,13 @@ func (r *AttemptRepo) buildRecordQuery(ctx context.Context, filter RecordListFil
 		q = q.Where("a.level_code = ?", level)
 	}
 	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
-		like := "%" + strings.ToLower(dept) + "%"
-		q = q.Where("LOWER(COALESCE(p.dept_name, '')) LIKE ?", like)
+		like := LikePattern(dept)
+		q = q.Where("LOWER(COALESCE(p.dept_name, '')) LIKE ? ESCAPE '!'", like)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
+		like := LikePattern(kw)
 		q = q.Where(
-			"LOWER(COALESCE(p.user_name, '')) LIKE ? OR LOWER(COALESCE(p.identity_no, '')) LIKE ? OR LOWER(COALESCE(p.user_code, '')) LIKE ? OR LOWER(COALESCE(p.dept_name, '')) LIKE ? OR LOWER(COALESCE(e.title, '')) LIKE ?",
+			"LOWER(COALESCE(p.user_name, '')) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.identity_no, '')) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.user_code, '')) LIKE ? ESCAPE '!' OR LOWER(COALESCE(p.dept_name, '')) LIKE ? ESCAPE '!' OR LOWER(COALESCE(e.title, '')) LIKE ? ESCAPE '!'",
 			like, like, like, like, like,
 		)
 	}

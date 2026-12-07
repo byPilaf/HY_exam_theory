@@ -75,12 +75,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		Fail(c, "登录校验失败", err)
 		return
 	}
-	if user.Status != model.UserStatusActive {
-		Fail(c, "账号已停用，请联系管理员", nil)
-		return
-	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
 		Fail(c, "账号或密码错误", nil)
+		return
+	}
+	if user.Status != model.UserStatusActive {
+		Fail(c, "账号已停用，请联系管理员", nil)
 		return
 	}
 
@@ -92,7 +92,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		DeptName:   user.DeptName,
 		Roles:      []string{user.Role},
 	}
-	token, expiresAt, err := h.jwt.IssueToken(principal)
+	token, expiresAt, err := h.jwt.IssueTokenWithVersion(principal, user.TokenVersion)
 	if err != nil {
 		Fail(c, "签发登录凭证失败", err)
 		return

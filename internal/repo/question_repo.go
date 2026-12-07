@@ -145,8 +145,8 @@ func (r *QuestionRepo) List(ctx context.Context, filter QuestionListFilter) (*Pa
 		}
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
-		q = q.Where("LOWER(stem) LIKE ? OR LOWER(analysis) LIKE ?", like, like)
+		like := LikePattern(kw)
+		q = q.Where("LOWER(stem) LIKE ? ESCAPE '!' OR LOWER(analysis) LIKE ? ESCAPE '!'", like, like)
 	}
 
 	var total int64
@@ -293,7 +293,7 @@ func (r *QuestionRepo) ListReferencingPaperNames(ctx context.Context, questionID
 		Select("DISTINCT p.paper_id, p.paper_name").
 		Joins("JOIN exam_theory_paper p ON p.paper_id = pq.paper_id").
 		Where("pq.question_id IN ? AND p.delete_at IS NULL", questionIDs).
-		Order("p.paper_name ASC").
+		Order("p.paper_name ASC, p.paper_id ASC").
 		Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -302,4 +302,65 @@ func (r *QuestionRepo) ListReferencingPaperNames(ctx context.Context, questionID
 		names = append(names, row.PaperName)
 	}
 	return names, nil
+}
+
+// RandomPaperWithRules 描述一张未软删随机试卷及其全部抽题规则（用于删题前可行性校验）。
+type RandomPaperWithRules struct {
+	PaperID   string            // 试卷 ID
+	PaperName string            // 试卷名称
+	Rules     []model.PaperRule // 抽题规则列表
+}
+
+// ListRandomPapersWithRulesByBank 查询指定题库下全部未软删的随机试卷及其抽题规则。
+func (r *QuestionRepo) ListRandomPapersWithRulesByBank(ctx context.Context, bankID string) ([]RandomPaperWithRules, error) {
+	var papers []model.Paper
+	if err := r.DB(ctx).
+		Select("paper_id, paper_name").
+		Where("bank_id = ? AND paper_mode = ? AND delete_at IS NULL", bankID, 2).
+		Order("paper_name ASC, paper_id ASC").
+		Find(&papers).Error; err != nil {
+		return nil, err
+	}
+	if len(papers) == 0 {
+		return nil, nil
+	}
+	paperIDs := make([]string, 0, len(papers))
+	for _, p := range papers {
+		paperIDs = append(paperIDs, p.PaperID)
+	}
+	var rules []model.PaperRule
+	if err := r.DB(ctx).
+		Where("paper_id IN ?", paperIDs).
+		Order("paper_id ASC, rule_sort ASC, rule_id ASC").
+		Find(&rules).Error; err != nil {
+		return nil, err
+	}
+	rulesByPaper := make(map[string][]model.PaperRule, len(papers))
+	for _, rule := range rules {
+		rulesByPaper[rule.PaperID] = append(rulesByPaper[rule.PaperID], rule)
+	}
+	res := make([]RandomPaperWithRules, 0, len(papers))
+	for _, p := range papers {
+		if len(rulesByPaper[p.PaperID]) == 0 {
+			continue
+		}
+		res = append(res, RandomPaperWithRules{
+			PaperID:   p.PaperID,
+			PaperName: p.PaperName,
+			Rules:     rulesByPaper[p.PaperID],
+		})
+	}
+	return res, nil
+}
+
+// ListPoolRowsByBank 查询指定题库全部未软删试题的轻量抽题属性（含主键、题型、知识点、默认分值）。
+func (r *QuestionRepo) ListPoolRowsByBank(ctx context.Context, bankID string) ([]model.Question, error) {
+	rows := make([]model.Question, 0)
+	if err := r.DB(ctx).
+		Select("question_id, bank_id, question_type, knowledge_id, default_score").
+		Where("bank_id = ? AND delete_at IS NULL", bankID).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }

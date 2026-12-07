@@ -243,4 +243,21 @@ func TestResolveExamOpenOnCreateAndUpdate(t *testing.T) {
 	if open, done := resolveExamOpenOnUpdate(exam, &future, &later, &bTrue, now); !open || !done {
 		t.Fatalf("显式打开应为 open=true done=true，实际 open=%v done=%v", open, done)
 	}
+	// 9. 编辑时将原未来开始时间清空（改为不限开始时间）且未截止 -> 自动开放且 done=true
+	futureExam := &model.Exam{IsOpen: false, AutoOpenDone: false, StartAt: &future}
+	if open, done := resolveExamOpenOnUpdate(futureExam, nil, &later, nil, now); !open || !done {
+		t.Fatalf("清空未来开始时间且未截止应自动开放，实际 open=%v done=%v", open, done)
+	}
+}
+
+func TestSanitizeBaseURLAndJoinRoute(t *testing.T) {
+	if got := sanitizeBaseURL("http://192.168.10.20:9100/"); got != "http://192.168.10.20:9100" {
+		t.Errorf("内网 http IP+端口地址应放行，实际 %q", got)
+	}
+	if got := sanitizeBaseURL("javascript:alert(1)"); got != "" {
+		t.Errorf("javascript 伪协议应被过滤，实际 %q", got)
+	}
+	if got := examJoinPathWithRoute("//evil.com/exam", "abc"); got != "/evil.com/exam?entry_code=ABC" {
+		t.Errorf("协议相对路径 // 前缀应被规范化，实际 %q", got)
+	}
 }

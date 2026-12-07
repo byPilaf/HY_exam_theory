@@ -161,6 +161,7 @@ type SaveAnswerResult struct {
 // ---------- 学员端核心方法 ----------
 
 // ResolveExam 扫码直考入口解析：按 entry_code 校验场次、时间窗与名单归属，返回“待开考 / 进行中 / 已交卷”等状态。
+// 该接口为只读解析态：open 模式下未入名单学员不提前写库，延迟到点击 StartAttempt 且满足开考条件时自动补录。
 func (s *TheoryAttemptService) ResolveExam(ctx context.Context, principal port.Principal, entryCode string) (*StudentExamItemDTO, error) {
 	code := strings.ToUpper(strings.TrimSpace(entryCode))
 	if code == "" {
@@ -174,16 +175,30 @@ func (s *TheoryAttemptService) ResolveExam(ctx context.Context, principal port.P
 		return nil, WrapBizError("查询考核场次失败", err)
 	}
 
-	participant, err := s.ensureParticipantForStudent(ctx, *exam, principal)
+	participant, err := s.participants.FindByExamAndPrincipal(ctx, exam.ExamID, principal.UserID, principal.IdentityNo)
 	if err != nil {
-		return nil, err
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, WrapBizError("查询考生名单失败", err)
+		}
+		if exam.AccessMode != model.AccessModeOpen {
+			return nil, NewBizError("您不在本场考核名单中，请联系考务人员")
+		}
+		// open 模式只读预览：不写入 participant，避免未开考或截止场次被扫码污染名单。
+		item := buildStudentExamItem(*exam, model.ExamParticipant{}, nil, time.Now())
+		return &item, nil
+	}
+	if participant.UserID == "" && principal.UserID != "" {
+		_ = s.participants.BindUserID(ctx, participant.ParticipantID, principal.UserID)
+		participant.UserID = principal.UserID
 	}
 
 	var activeAttempt *model.Attempt
 	if a, err := s.attempts.FindActiveByParticipant(ctx, exam.ExamID, participant.ParticipantID); err == nil {
 		// 若进行中答卷已过截止时间，立即触发超时结算，避免前端看到 0 秒卡死态。
 		if a.Status == model.AttemptStatusRunning && a.DeadlineAt != nil && !time.Now().Before(*a.DeadlineAt) {
-			_, _, _ = s.settleAttempt(ctx, a.AttemptID, model.SubmitTypeTimeout)
+			if _, _, sErr := s.settleAttempt(ctx, a.AttemptID, model.SubmitTypeTimeout); sErr != nil {
+				return nil, sErr
+			}
 			if refreshed, rErr := s.attempts.GetByID(ctx, a.AttemptID); rErr == nil {
 				a = refreshed
 			}
@@ -209,14 +224,20 @@ func (s *TheoryAttemptService) ListStudentExams(ctx context.Context, principal p
 
 	examIDs := make([]string, 0, len(pList))
 	pByExam := make(map[string]model.ExamParticipant, len(pList))
-	pIDs := make([]string, 0, len(pList))
 	for _, p := range pList {
-		if _, dup := pByExam[p.ExamID]; dup {
+		if prev, dup := pByExam[p.ExamID]; dup {
+			// 优先保留已绑定当前 user_id 的参试记录，与 FindByExamAndPrincipal 策略保持一致。
+			if prev.UserID != principal.UserID && p.UserID == principal.UserID {
+				pByExam[p.ExamID] = p
+			}
 			continue
 		}
 		pByExam[p.ExamID] = p
 		examIDs = append(examIDs, p.ExamID)
-		pIDs = append(pIDs, p.ParticipantID)
+	}
+	pIDs := make([]string, 0, len(examIDs))
+	for _, eid := range examIDs {
+		pIDs = append(pIDs, pByExam[eid].ParticipantID)
 	}
 
 	examList, err := s.exams.ListByIDs(ctx, examIDs)
@@ -251,63 +272,76 @@ func (s *TheoryAttemptService) ListStudentExams(ctx context.Context, principal p
 	return result, nil
 }
 
-// StartAttempt 学员开考：按固定锁顺序（exam → participant → attempt）幂等返回进行中答卷，或从冻结快照抽题建卷。
+// StartAttempt 学员开考：高并发下避免整场 exam 排他锁阻塞，事务外完成抽题计算，
+// 事务内仅锁定个人 participant → attempt（open 模式首次建名单时通过短事务锁 exam 保护）。
 func (s *TheoryAttemptService) StartAttempt(ctx context.Context, principal port.Principal, examID string) (*AttemptDetailDTO, error) {
 	examID = strings.TrimSpace(examID)
 	if examID == "" {
 		return nil, NewBizError("请提供考核场次 ID")
 	}
 
+	// 1. 事务外读取考核场次，校验存在性。
+	exam, err := s.exams.GetByID(ctx, examID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, NewBizError("考核场次不存在或已删除")
+		}
+		return nil, WrapBizError("查询考核场次失败", err)
+	}
+
+	// 2. 确认考生名单：若不在名单内且为 open 模式，在校验开考条件后通过极短事务补录 participant。
+	if _, err := s.participants.FindByExamAndPrincipal(ctx, exam.ExamID, principal.UserID, principal.IdentityNo); err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, WrapBizError("查询考生名单失败", err)
+		}
+		if exam.AccessMode != model.AccessModeOpen {
+			return nil, NewBizError("您不在本场考核名单中，请联系考务人员")
+		}
+		if msg := checkExamStartable(*exam, time.Now()); msg != "" {
+			return nil, NewBizError(msg)
+		}
+		if _, err := s.ensureParticipantForOpenExam(ctx, exam.ExamID, principal); err != nil {
+			return nil, err
+		}
+	}
+
+	// 3. 事务外提前解析冻结快照并预抽题，避免高并发开考在持锁期间做重计算与大 JSON 反序列化。
+	var def theory.Paper
+	if err := json.Unmarshal([]byte(exam.PaperSnapshot), &def); err != nil {
+		return nil, WrapBizError("解析考核冻结试卷快照失败", err)
+	}
+	compactSnapshot, err := buildCompactPaperSnapshot(def)
+	if err != nil {
+		return nil, WrapBizError("构造答卷试卷元数据快照失败", err)
+	}
+	preparedAttemptID := uuid.NewString()
+	preparedQuestions, err := drawAttemptQuestions(def, preparedAttemptID)
+	if err != nil {
+		return nil, err
+	}
+
 	var targetAttemptID string
 	var needTimeoutSettleID string
 
-	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
-		// 固定锁顺序 1：exam
-		exam, err := s.exams.GetByIDForUpdate(txCtx, examID)
+	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
+		// 仅锁当前考生自己的 participant 行（而非整场 exam 行），消除千人同点开考全局串行瓶颈。
+		lockedParticipant, err := s.participants.FindByExamAndPrincipalForUpdate(txCtx, exam.ExamID, principal.UserID, principal.IdentityNo)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewBizError("考核场次不存在或已删除")
-			}
-			return WrapBizError("锁定考核场次失败", err)
-		}
-
-		// 固定锁顺序 2：participant
-		participant, err := s.participants.FindByExamAndPrincipalForUpdate(txCtx, exam.ExamID, principal.UserID, principal.IdentityNo)
-		if err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return WrapBizError("锁定考生名单失败", err)
-			}
-			if exam.AccessMode != model.AccessModeOpen {
 				return NewBizError("您不在本场考核名单中，请联系考务人员")
 			}
-			now := time.Now()
-			if msg := checkExamStartable(*exam, now); msg != "" {
-				return NewBizError(msg)
-			}
-			newP := &model.ExamParticipant{
-				ParticipantID: uuid.NewString(),
-				ExamID:        exam.ExamID,
-				UserID:        principal.UserID,
-				IdentityNo:    strings.ToUpper(strings.TrimSpace(principal.IdentityNo)),
-				UserName:      principal.Name,
-				UserCode:      strings.ToUpper(strings.TrimSpace(principal.IdentityNo)),
-				DeptName:      principal.DeptName,
-				ExternalUserID: principal.ExternalID,
-			}
-			if err := s.participants.CreateOne(txCtx, newP); err != nil {
-				return WrapBizError("自动加入考核名单失败", err)
-			}
-			participant = newP
-		} else if participant.UserID == "" && principal.UserID != "" {
-			if err := s.participants.BindUserID(txCtx, participant.ParticipantID, principal.UserID); err != nil {
+			return WrapBizError("锁定考生名单失败", err)
+		}
+		if lockedParticipant.UserID == "" && principal.UserID != "" {
+			if err := s.participants.BindUserID(txCtx, lockedParticipant.ParticipantID, principal.UserID); err != nil {
 				return WrapBizError("绑定考生账号失败", err)
 			}
-			participant.UserID = principal.UserID
+			lockedParticipant.UserID = principal.UserID
 		}
 
-		// 固定锁顺序 3：attempt
+		// 锁个人有效答卷行（participant -> attempt 固定顺序）。
 		now := time.Now()
-		existing, err := s.attempts.FindActiveByParticipantForUpdate(txCtx, exam.ExamID, participant.ParticipantID)
+		existing, err := s.attempts.FindActiveByParticipantForUpdate(txCtx, exam.ExamID, lockedParticipant.ParticipantID)
 		if err == nil {
 			if existing.Status == model.AttemptStatusSubmitted {
 				return NewBizError("您已完成本场考试，不可重复开考")
@@ -324,31 +358,31 @@ func (s *TheoryAttemptService) StartAttempt(ctx context.Context, principal port.
 			return WrapBizError("校验已有答卷失败", err)
 		}
 
-		if msg := checkExamStartable(*exam, now); msg != "" {
+		// 在写入新答卷前重新确认考核最新开放状态与时间窗，且核对试卷未在并发期间被替换。
+		freshExam, err := s.exams.GetByID(txCtx, exam.ExamID)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewBizError("考核场次不存在或已删除")
+			}
+			return WrapBizError("校验考核场次状态失败", err)
+		}
+		if msg := checkExamStartable(*freshExam, now); msg != "" {
 			return NewBizError(msg)
 		}
-
-		var def theory.Paper
-		if err := json.Unmarshal([]byte(exam.PaperSnapshot), &def); err != nil {
-			return WrapBizError("解析考核冻结试卷快照失败", err)
+		if freshExam.PaperID != exam.PaperID {
+			return NewBizError("本场考核试卷刚刚已更新，请重新点击开始考试")
 		}
 
-		attemptID := uuid.NewString()
-		questions, err := drawAttemptQuestions(def, attemptID)
-		if err != nil {
-			return err
-		}
-		deadlineAt := computeAttemptDeadline(now, def.DurationSeconds, exam.EndAt)
-
+		deadlineAt := computeAttemptDeadline(now, def.DurationSeconds, freshExam.EndAt)
 		attempt := &model.Attempt{
-			AttemptID:     attemptID,
-			ExamID:        exam.ExamID,
-			ParticipantID: participant.ParticipantID,
+			AttemptID:     preparedAttemptID,
+			ExamID:        freshExam.ExamID,
+			ParticipantID: lockedParticipant.ParticipantID,
 			UserID:        principal.UserID,
 			Status:        model.AttemptStatusRunning,
-			PaperSnapshot: exam.PaperSnapshot,
+			PaperSnapshot: compactSnapshot,
 			TotalScore:    def.TotalScore,
-			QuestionCount: len(questions),
+			QuestionCount: len(preparedQuestions),
 			StartAt:       now,
 			DeadlineAt:    deadlineAt,
 			SubmitType:    0,
@@ -356,14 +390,16 @@ func (s *TheoryAttemptService) StartAttempt(ctx context.Context, principal port.
 		if err := s.attempts.Create(txCtx, attempt); err != nil {
 			return WrapBizError("创建答卷失败", err)
 		}
-		if err := s.attempts.CreateQuestionsBatch(txCtx, questions, 100); err != nil {
+		if err := s.attempts.CreateQuestionsBatch(txCtx, preparedQuestions, 100); err != nil {
 			return WrapBizError("写入答卷题目失败", err)
 		}
-		targetAttemptID = attemptID
+		targetAttemptID = preparedAttemptID
 		return nil
 	})
 	if errors.Is(err, errAttemptExpired) && needTimeoutSettleID != "" {
-		_, _, _ = s.settleAttempt(ctx, needTimeoutSettleID, model.SubmitTypeTimeout)
+		if _, _, sErr := s.settleAttempt(ctx, needTimeoutSettleID, model.SubmitTypeTimeout); sErr != nil {
+			return nil, sErr
+		}
 		return s.GetAttemptInfo(ctx, principal, needTimeoutSettleID)
 	}
 	if err != nil {
@@ -392,7 +428,9 @@ func (s *TheoryAttemptService) GetAttemptInfo(ctx context.Context, principal por
 
 	// 若进行中但已过截止时间，立即超时结算后返回完整成绩。
 	if attempt.Status == model.AttemptStatusRunning && attempt.DeadlineAt != nil && !time.Now().Before(*attempt.DeadlineAt) {
-		_, _, _ = s.settleAttempt(ctx, attempt.AttemptID, model.SubmitTypeTimeout)
+		if _, _, sErr := s.settleAttempt(ctx, attempt.AttemptID, model.SubmitTypeTimeout); sErr != nil {
+			return nil, sErr
+		}
 		if refreshed, rErr := s.attempts.GetByID(ctx, attempt.AttemptID); rErr == nil {
 			attempt = refreshed
 		}
@@ -407,7 +445,8 @@ func (s *TheoryAttemptService) GetAttemptInfo(ctx context.Context, principal por
 		return nil, WrapBizError("查询答卷题目失败", err)
 	}
 
-	revealAnswer := attempt.Status != model.AttemptStatusRunning
+	// 仅已交卷状态才允许向学员揭晓标准答案、解析与逐题判分；进行中与已作废均严格隐藏，防止作废重考泄题。
+	revealAnswer := attempt.Status == model.AttemptStatusSubmitted
 	return buildAttemptDetailDTO(*attempt, examTitle, qRows, revealAnswer, time.Now()), nil
 }
 
@@ -490,7 +529,9 @@ func (s *TheoryAttemptService) SaveAnswer(ctx context.Context, principal port.Pr
 		return nil
 	})
 	if errors.Is(err, errAttemptExpired) {
-		_, _, _ = s.settleAttempt(ctx, attemptID, model.SubmitTypeTimeout)
+		if _, _, sErr := s.settleAttempt(ctx, attemptID, model.SubmitTypeTimeout); sErr != nil {
+			return nil, sErr
+		}
 		return nil, NewBizError("已超过答题截止时间，系统已自动交卷")
 	}
 	if err != nil {
@@ -530,18 +571,47 @@ func (s *TheoryAttemptService) SubmitAttempt(ctx context.Context, principal port
 
 // AutoSubmitTimeoutAttempts 扫描已超时的进行中答卷并逐份自动结算交卷，返回本次实际结算份数。
 func (s *TheoryAttemptService) AutoSubmitTimeoutAttempts(ctx context.Context) (int, error) {
-	ids, err := s.attempts.ListDueTimeoutIDs(ctx, 100)
-	if err != nil {
-		return 0, err
-	}
+	return s.autoSubmitTimeoutAttempts(ctx, nil)
+}
+
+func (s *TheoryAttemptService) autoSubmitTimeoutAttempts(ctx context.Context, onItemErr func(error)) (int, error) {
+	const (
+		batchSize  = 100
+		maxBatches = 10
+	)
 	submitted := 0
-	for _, id := range ids {
-		_, settled, err := s.settleAttempt(ctx, id, model.SubmitTypeTimeout)
-		if err != nil {
-			continue
+	var cursorDeadline *time.Time
+	cursorID := ""
+
+	for batch := 0; batch < maxBatches; batch++ {
+		if ctx.Err() != nil {
+			return submitted, ctx.Err()
 		}
-		if settled {
-			submitted++
+		items, err := s.attempts.ListDueTimeoutItemsAfter(ctx, cursorDeadline, cursorID, batchSize)
+		if err != nil {
+			return submitted, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for _, item := range items {
+			_, settled, err := s.settleAttempt(ctx, item.ID, model.SubmitTypeTimeout)
+			if err != nil {
+				if onItemErr != nil && ctx.Err() == nil {
+					onItemErr(fmt.Errorf("超时自动交卷答卷 %s 失败: %w", item.ID, err))
+				}
+				continue
+			}
+			if settled {
+				submitted++
+			}
+		}
+		last := items[len(items)-1]
+		dl := last.DeadlineAt
+		cursorDeadline = &dl
+		cursorID = last.ID
+		if len(items) < batchSize {
+			break
 		}
 	}
 	return submitted, nil
@@ -553,9 +623,14 @@ func (s *TheoryAttemptService) StartTimeoutSubmitLoop(ctx context.Context, inter
 		interval = 10 * time.Second
 	}
 	runOnce := func() {
-		runCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer func() {
+			if rec := recover(); rec != nil && onError != nil && ctx.Err() == nil {
+				onError(fmt.Errorf("超时自动交卷扫描发生 panic: %v", rec))
+			}
+		}()
+		runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 		defer cancel()
-		count, err := s.AutoSubmitTimeoutAttempts(runCtx)
+		count, err := s.autoSubmitTimeoutAttempts(runCtx, onError)
 		if err != nil {
 			if onError != nil && ctx.Err() == nil {
 				onError(err)
@@ -596,6 +671,12 @@ func (s *TheoryAttemptService) settleAttempt(ctx context.Context, attemptID stri
 			}
 			return WrapBizError("锁定答卷失败", err)
 		}
+		if attempt.Status == model.AttemptStatusVoided {
+			if submitType == model.SubmitTypeSelf {
+				return NewBizError("该答卷已作废，无法交卷")
+			}
+			return nil
+		}
 		if attempt.Status != model.AttemptStatusRunning {
 			return nil
 		}
@@ -604,18 +685,31 @@ func (s *TheoryAttemptService) settleAttempt(ctx context.Context, attemptID stri
 		if err != nil {
 			return WrapBizError("查询答卷题目失败", err)
 		}
-		patches, finalScore, _ := gradeAttemptQuestions(qRows)
+		patches, finalScore, _, err := gradeAttemptQuestions(qRows)
+		if err != nil {
+			return err
+		}
 		if err := s.attempts.BatchUpdateQuestionGrades(txCtx, patches); err != nil {
 			return WrapBizError("批量写入判分结果失败", err)
 		}
 
 		var def theory.Paper
-		_ = json.Unmarshal([]byte(attempt.PaperSnapshot), &def)
+		if err := json.Unmarshal([]byte(attempt.PaperSnapshot), &def); err != nil {
+			return WrapBizError("解析答卷试卷快照失败", err)
+		}
 		levelCode := theory.Level(def, finalScore)
 		now := time.Now()
+		actualSubmitType := submitType
+		if actualSubmitType == model.SubmitTypeSelf && attempt.DeadlineAt != nil && !now.Before(*attempt.DeadlineAt) {
+			actualSubmitType = model.SubmitTypeTimeout
+		}
 
-		if err := s.attempts.MarkSubmitted(txCtx, attempt.AttemptID, now, submitType, finalScore, levelCode); err != nil {
+		affected, err := s.attempts.MarkSubmitted(txCtx, attempt.AttemptID, now, actualSubmitType, finalScore, levelCode)
+		if err != nil {
 			return WrapBizError("更新答卷交卷状态失败", err)
+		}
+		if affected == 0 {
+			return nil
 		}
 
 		scoreCopy := finalScore
@@ -652,40 +746,49 @@ func (s *TheoryAttemptService) settleAttempt(ctx context.Context, attemptID stri
 	return event, settled, nil
 }
 
-// ensureParticipantForStudent 校验或（在 open 模式下）自动创建考生名单记录。
-func (s *TheoryAttemptService) ensureParticipantForStudent(ctx context.Context, exam model.Exam, principal port.Principal) (*model.ExamParticipant, error) {
-	p, err := s.participants.FindByExamAndPrincipal(ctx, exam.ExamID, principal.UserID, principal.IdentityNo)
-	if err == nil {
-		if p.UserID == "" && principal.UserID != "" {
-			_ = s.participants.BindUserID(ctx, p.ParticipantID, principal.UserID)
-			p.UserID = principal.UserID
-		}
-		return p, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, WrapBizError("查询考生名单失败", err)
-	}
-	if exam.AccessMode != model.AccessModeOpen {
-		return nil, NewBizError("您不在本场考核名单中，请联系考务人员")
-	}
-
+// ensureParticipantForOpenExam 在 open 准入模式下通过极短事务锁 exam 并幂等创建参试记录（二次校验开放与时间窗）。
+func (s *TheoryAttemptService) ensureParticipantForOpenExam(ctx context.Context, examID string, principal port.Principal) (*model.ExamParticipant, error) {
 	var enrolled *model.ExamParticipant
-	err = s.tx.InTx(ctx, func(txCtx context.Context) error {
-		lockedExam, err := s.exams.GetByIDForUpdate(txCtx, exam.ExamID)
+	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		lockedExam, err := s.exams.GetByIDForUpdate(txCtx, examID)
 		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewBizError("考核场次不存在或已删除")
+			}
 			return WrapBizError("锁定考核场次失败", err)
 		}
-		if existing, err := s.participants.FindByExamAndPrincipalForUpdate(txCtx, lockedExam.ExamID, principal.UserID, principal.IdentityNo); err == nil {
+		existing, err := s.participants.FindByExamAndPrincipalForUpdate(txCtx, lockedExam.ExamID, principal.UserID, principal.IdentityNo)
+		if err == nil {
+			if existing.UserID == "" && principal.UserID != "" {
+				if bErr := s.participants.BindUserID(txCtx, existing.ParticipantID, principal.UserID); bErr != nil {
+					return WrapBizError("绑定考生账号失败", bErr)
+				}
+				existing.UserID = principal.UserID
+			}
 			enrolled = existing
 			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return WrapBizError("校验考生名单失败", err)
+		}
+		if lockedExam.AccessMode != model.AccessModeOpen {
+			return NewBizError("您不在本场考核名单中，请联系考务人员")
+		}
+		if msg := checkExamStartable(*lockedExam, time.Now()); msg != "" {
+			return NewBizError(msg)
+		}
+		upperID := strings.ToUpper(strings.TrimSpace(principal.IdentityNo))
+		userCode := upperID
+		if userCode == "" {
+			userCode = principal.UserID
 		}
 		newP := &model.ExamParticipant{
 			ParticipantID:  uuid.NewString(),
 			ExamID:         lockedExam.ExamID,
 			UserID:         principal.UserID,
-			IdentityNo:     strings.ToUpper(strings.TrimSpace(principal.IdentityNo)),
+			IdentityNo:     upperID,
 			UserName:       principal.Name,
-			UserCode:       strings.ToUpper(strings.TrimSpace(principal.IdentityNo)),
+			UserCode:       userCode,
 			DeptName:       principal.DeptName,
 			ExternalUserID: principal.ExternalID,
 		}
@@ -706,7 +809,11 @@ func (s *TheoryAttemptService) verifyAttemptOwnership(ctx context.Context, attem
 	if attempt.UserID != "" && attempt.UserID == principal.UserID {
 		return nil
 	}
-	if pList, err := s.participants.ListByIDs(ctx, attempt.ExamID, []string{attempt.ParticipantID}); err == nil && len(pList) > 0 {
+	pList, err := s.participants.ListByIDs(ctx, attempt.ExamID, []string{attempt.ParticipantID})
+	if err != nil {
+		return WrapBizError("校验答卷归属失败", err)
+	}
+	if len(pList) > 0 {
 		p := pList[0]
 		if (p.UserID != "" && p.UserID == principal.UserID) ||
 			(p.IdentityNo != "" && strings.EqualFold(p.IdentityNo, strings.TrimSpace(principal.IdentityNo))) {
@@ -714,6 +821,28 @@ func (s *TheoryAttemptService) verifyAttemptOwnership(ctx context.Context, attem
 		}
 	}
 	return NewBizError("无权访问他人答卷")
+}
+
+// buildCompactPaperSnapshot 仅保留答卷判分评级与成绩展示所需的试卷元数据，剥离大体积 FrozenQuestions/Questions/Rules，
+// 避免每份答卷冗余复制整套冻结题池及成绩导出 OOM。
+func buildCompactPaperSnapshot(def theory.Paper) (string, error) {
+	compact := theory.Paper{
+		PaperID:         def.PaperID,
+		Name:            def.Name,
+		BankID:          def.BankID,
+		TotalScore:      def.TotalScore,
+		GradeScale:      def.GradeScale,
+		ExcellentScore:  def.ExcellentScore,
+		GoodScore:       def.GoodScore,
+		PassScore:       def.PassScore,
+		DurationSeconds: def.DurationSeconds,
+		Mode:            def.Mode,
+	}
+	raw, err := json.Marshal(compact)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
 }
 
 // checkExamStartable 校验考核当前是否允许新开考，不可开考时返回中文原因。
@@ -834,18 +963,22 @@ func drawAttemptQuestions(def theory.Paper, attemptID string) ([]model.AttemptQu
 }
 
 // gradeAttemptQuestions 对整份答卷题目执行判分，返回批量更新补丁、总分（整数分累加）与答对题数。
-func gradeAttemptQuestions(questions []model.AttemptQuestion) ([]repo.QuestionGradePatch, float64, int) {
+func gradeAttemptQuestions(questions []model.AttemptQuestion) ([]repo.QuestionGradePatch, float64, int, error) {
 	patches := make([]repo.QuestionGradePatch, 0, len(questions))
 	var totalCents int64
 	correctCount := 0
 
 	for _, q := range questions {
 		var ans theory.Answer
-		_ = json.Unmarshal([]byte(q.QuestionAnswer), &ans)
+		if err := json.Unmarshal([]byte(q.QuestionAnswer), &ans); err != nil {
+			return nil, 0, 0, WrapBizError(fmt.Sprintf("解析第 %d 题标准答案失败", q.QuestionSort), err)
+		}
 
 		var uAns theory.UserAnswer
 		if q.UserAnswer != nil && strings.TrimSpace(*q.UserAnswer) != "" {
-			_ = json.Unmarshal([]byte(*q.UserAnswer), &uAns)
+			if err := json.Unmarshal([]byte(*q.UserAnswer), &uAns); err != nil {
+				return nil, 0, 0, WrapBizError(fmt.Sprintf("解析第 %d 题作答内容失败", q.QuestionSort), err)
+			}
 		}
 
 		ok := theory.Grade(int(q.QuestionType), ans, uAns)
@@ -861,7 +994,7 @@ func gradeAttemptQuestions(questions []model.AttemptQuestion) ([]repo.QuestionGr
 			GotScore:  gotScore,
 		})
 	}
-	return patches, float64(totalCents) / 100, correctCount
+	return patches, float64(totalCents) / 100, correctCount, nil
 }
 
 // computeRemainingSeconds 计算剩余答题秒数（进行中不限时返回 -1，超时返回 0，已结束返回 0）。

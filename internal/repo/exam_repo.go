@@ -125,9 +125,9 @@ func (r *ExamRepo) List(ctx context.Context, filter ExamListFilter) (*PageResult
 		q = q.Where("is_open = ?", *filter.IsOpen)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
+		like := LikePattern(kw)
 		q = q.Where(
-			"LOWER(title) LIKE ? OR LOWER(description) LIKE ? OR LOWER(entry_code) LIKE ?",
+			"LOWER(title) LIKE ? ESCAPE '!' OR LOWER(description) LIKE ? ESCAPE '!' OR LOWER(entry_code) LIKE ? ESCAPE '!'",
 			like, like, like,
 		)
 	}

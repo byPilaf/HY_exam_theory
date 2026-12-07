@@ -171,3 +171,19 @@ func TestSanitizeFileTip(t *testing.T) {
 		}
 	}
 }
+
+func TestValidatePassword(t *testing.T) {
+	if err := validatePassword("密码", "      "); err == nil {
+		t.Errorf("纯空格密码应被拦截")
+	}
+	if err := validatePassword("密码", "12345"); err == nil {
+		t.Errorf("少于 6 位密码应被拦截")
+	}
+	// 25 个中文字符 = 75 字节 > bcrypt 72 字节上限
+	if err := validatePassword("密码", "密码测试一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子"); err == nil {
+		t.Errorf("超过 bcrypt 72 字节上限的中文密码应被拦截")
+	}
+	if err := validatePassword("密码", "Abc12345!"); err != nil {
+		t.Errorf("合法密码不应报错: %v", err)
+	}
+}

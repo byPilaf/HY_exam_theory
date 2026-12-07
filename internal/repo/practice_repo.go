@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -209,6 +210,26 @@ func (r *PracticeRepo) UpdateMockQuestionAnswer(ctx context.Context, id string, 
 		}).Error
 }
 
+// FindFirstUnansweredID 轻量查询指定练习中按题号升序的第一道未作答题目 ID（避免每答一题全量加载整场大文本）。
+func (r *PracticeRepo) FindFirstUnansweredID(ctx context.Context, practiceID string) (string, error) {
+	var row struct {
+		ID string `gorm:"column:id"`
+	}
+	err := r.DB(ctx).Model(&model.PracticeQuestion{}).
+		Select("id").
+		Where("practice_id = ? AND answered = ?", practiceID, false).
+		Order("question_sort ASC, id ASC").
+		Limit(1).
+		Take(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	return row.ID, nil
+}
+
 // CountQuestionProgress 统计指定练习当前的已作答题数与答对题数。
 func (r *PracticeRepo) CountQuestionProgress(ctx context.Context, practiceID string) (PracticeQuestionCounts, error) {
 	var answered int64
@@ -282,9 +303,9 @@ func (r *PracticeRepo) BatchUpdateQuestionGrades(ctx context.Context, patches []
 	return nil
 }
 
-// MarkFinished 将进行中的理论练习更新为已结束状态，并写入结算统计、得分与评定等级。
-func (r *PracticeRepo) MarkFinished(ctx context.Context, practiceID string, finishAt time.Time, answeredCount, correctCount int, score *float64, levelCode string) error {
-	return r.DB(ctx).Model(&model.Practice{}).
+// MarkFinished 将进行中的理论练习更新为已结束状态，并写入结算统计、得分与评定等级，返回实际受影响行数。
+func (r *PracticeRepo) MarkFinished(ctx context.Context, practiceID string, finishAt time.Time, answeredCount, correctCount int, score *float64, levelCode string) (int64, error) {
+	res := r.DB(ctx).Model(&model.Practice{}).
 		Where("practice_id = ? AND status = ? AND delete_at IS NULL", practiceID, model.PracticeStatusRunning).
 		Updates(map[string]any{
 			"status":         model.PracticeStatusFinished,
@@ -294,23 +315,39 @@ func (r *PracticeRepo) MarkFinished(ctx context.Context, practiceID string, fini
 			"level_code":     levelCode,
 			"finish_at":      finishAt,
 			"update_at":      time.Now(),
-		}).Error
+		})
+	return res.RowsAffected, res.Error
 }
 
 // ListDueTimeoutIDs 查询全局已到达或超过截止时间的进行中练习 ID 列表（供后台超时自动结算协程使用）。
 func (r *PracticeRepo) ListDueTimeoutIDs(ctx context.Context, limit int) ([]string, error) {
+	items, err := r.ListDueTimeoutItemsAfter(ctx, nil, "", limit)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	return ids, nil
+}
+
+// ListDueTimeoutItemsAfter 按 (deadline_at, practice_id) 游标分批查询全局已超时练习，防止坏数据阻塞后续结算。
+func (r *PracticeRepo) ListDueTimeoutItemsAfter(ctx context.Context, afterDeadline *time.Time, afterID string, limit int) ([]DueTimeoutItem, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	ids := make([]string, 0)
-	if err := r.DB(ctx).Model(&model.Practice{}).
-		Where("delete_at IS NULL AND status = ? AND deadline_at IS NOT NULL AND deadline_at <= CURRENT_TIMESTAMP", model.PracticeStatusRunning).
-		Order("deadline_at ASC, practice_id ASC").
-		Limit(limit).
-		Pluck("practice_id", &ids).Error; err != nil {
+	items := make([]DueTimeoutItem, 0)
+	q := r.DB(ctx).Model(&model.Practice{}).
+		Select("practice_id AS id, deadline_at").
+		Where("delete_at IS NULL AND status = ? AND deadline_at IS NOT NULL AND deadline_at <= CURRENT_TIMESTAMP", model.PracticeStatusRunning)
+	if afterDeadline != nil && afterID != "" {
+		q = q.Where("(deadline_at > ? OR (deadline_at = ? AND practice_id > ?))", *afterDeadline, *afterDeadline, afterID)
+	}
+	if err := q.Order("deadline_at ASC, practice_id ASC").Limit(limit).Scan(&items).Error; err != nil {
 		return nil, err
 	}
-	return ids, nil
+	return items, nil
 }
 
 // ListDueTimeoutIDsByUser 查询指定用户已到达或超过截止时间的进行中练习 ID 列表（供列表接口惰性结算使用）。

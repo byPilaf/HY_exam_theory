@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"exam-theory/internal/db"
 	"exam-theory/internal/model"
@@ -15,9 +16,41 @@ import (
 )
 
 const (
-	minPasswordLength     = 6        // 密码最小长度
+	minPasswordLength     = 6        // 密码最小字符数
+	maxPasswordBytes      = 72       // bcrypt 密码最大字节数上限
 	defaultImportPassword = "123456" // Excel 导入未填密码时的兜底初始密码
 )
+
+// validatePassword 统一校验密码格式：禁止纯空白、至少 6 个字符且不超过 bcrypt 72 字节上限。
+func validatePassword(label, pwd string) error {
+	if strings.TrimSpace(pwd) == "" {
+		return NewBizError(fmt.Sprintf("%s不能为空或纯空格", label))
+	}
+	if utf8.RuneCountInString(pwd) < minPasswordLength {
+		return NewBizError(fmt.Sprintf("%s长度不能少于 %d 位", label, minPasswordLength))
+	}
+	if len([]byte(pwd)) > maxPasswordBytes {
+		return NewBizError(fmt.Sprintf("%s过长，不能超过 %d 字节", label, maxPasswordBytes))
+	}
+	return nil
+}
+
+// validateUserFieldLengths 统一校验人员基础字段长度，避免超长写入触发底层 SQL 报错。
+func validateUserFieldLengths(name, account, identityNo, deptName string) error {
+	if utf8.RuneCountInString(name) > 64 {
+		return NewBizError("姓名不能超过 64 个字符")
+	}
+	if utf8.RuneCountInString(account) > 64 {
+		return NewBizError("登录账号不能超过 64 个字符")
+	}
+	if utf8.RuneCountInString(identityNo) > 64 {
+		return NewBizError("证件号不能超过 64 个字符")
+	}
+	if utf8.RuneCountInString(deptName) > 200 {
+		return NewBizError("所属部门名称不能超过 200 个字符")
+	}
+	return nil
+}
 
 // UserService 人员管理与密码维护业务服务。
 type UserService struct {
@@ -106,8 +139,8 @@ func (s *UserService) ChangePassword(ctx context.Context, userID, oldPassword, n
 	if strings.TrimSpace(oldPassword) == "" {
 		return NewBizError("请输入原密码")
 	}
-	if len(newPassword) < minPasswordLength {
-		return NewBizError(fmt.Sprintf("新密码长度不能少于 %d 位", minPasswordLength))
+	if err := validatePassword("新密码", newPassword); err != nil {
+		return err
 	}
 	user, err := s.users.GetByID(ctx, userID)
 	if err != nil {
@@ -158,6 +191,9 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 	if account == "" && identityNo != "" {
 		account = identityNo
 	}
+	if err := validateUserFieldLengths(name, account, identityNo, deptName); err != nil {
+		return nil, err
+	}
 	if !isValidRole(role) {
 		return nil, NewBizError("角色不合法，仅支持 admin / manager / examinee")
 	}
@@ -174,8 +210,8 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 		} else {
 			return nil, NewBizError(fmt.Sprintf("请填写至少 %d 位初始密码，或提供至少 6 位身份证号/证件号以默认使用后 6 位", minPasswordLength))
 		}
-	} else if len(password) < minPasswordLength {
-		return nil, NewBizError(fmt.Sprintf("初始密码长度不能少于 %d 位", minPasswordLength))
+	} else if err := validatePassword("初始密码", password); err != nil {
+		return nil, err
 	}
 
 	// bcrypt 哈希计算放在事务之外，避免拉长事务持锁时间。
@@ -216,6 +252,11 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 			if exists {
 				return NewBizError("登录账号已存在")
 			}
+			if cross, err := s.users.ExistsByIdentityNo(txCtx, account, ""); err != nil {
+				return WrapBizError("校验账号与证件号冲突失败", err)
+			} else if cross {
+				return NewBizError("登录账号与其他人员的证件号冲突")
+			}
 		}
 		if identityNo != "" {
 			exists, err := s.users.ExistsByIdentityNo(txCtx, identityNo, "")
@@ -224,6 +265,11 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 			}
 			if exists {
 				return NewBizError("证件号已存在")
+			}
+			if cross, err := s.users.ExistsByAccount(txCtx, identityNo, ""); err != nil {
+				return WrapBizError("校验证件号与账号冲突失败", err)
+			} else if cross {
+				return NewBizError("证件号与其他人员的登录账号冲突")
 			}
 		}
 		if err := s.users.Create(txCtx, user); err != nil {
@@ -257,6 +303,12 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 	if account == "" && identityNo == "" {
 		return nil, NewBizError("登录账号与证件号至少填写一项")
 	}
+	if account == "" && identityNo != "" {
+		account = identityNo
+	}
+	if err := validateUserFieldLengths(name, account, identityNo, deptName); err != nil {
+		return nil, err
+	}
 	if role != "" && !isValidRole(role) {
 		return nil, NewBizError("角色不合法，仅支持 admin / manager / examinee")
 	}
@@ -266,7 +318,12 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 
 	var updated *model.User
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
-		existing, err := s.users.GetByID(txCtx, userID)
+		// 先统一按固定顺序锁定全部管理员行，再锁目标用户，防止并发互停/降级绕过最后一个管理员保护。
+		admins, err := s.users.ListAdminsForUpdate(txCtx)
+		if err != nil {
+			return WrapBizError("校验管理员数量失败", err)
+		}
+		existing, err := s.users.GetByIDForUpdate(txCtx, userID)
 		if err != nil {
 			if repo.IsNotFound(err) {
 				return NewBizError("人员不存在")
@@ -281,6 +338,9 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 		targetRole := existing.Role
 		if role != "" {
 			targetRole = role
+		}
+		if existing.UserID == operator.UserID && targetRole != existing.Role {
+			return NewBizError("不能修改当前登录账号的角色")
 		}
 		if targetRole == port.RoleAdmin && !isAdminOp {
 			return NewBizError("仅系统管理员可分配管理员角色")
@@ -297,9 +357,11 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 		// 若目标原为启用中的管理员，但本次将其降级或停用，须确保至少还剩 1 名启用中的管理员。
 		if existing.Role == port.RoleAdmin && existing.Status == model.UserStatusActive &&
 			(targetRole != port.RoleAdmin || targetStatus != model.UserStatusActive) {
-			activeAdmins, err := s.users.CountAdmins(txCtx, true)
-			if err != nil {
-				return WrapBizError("校验管理员数量失败", err)
+			activeAdmins := 0
+			for _, a := range admins {
+				if a.Status == model.UserStatusActive {
+					activeAdmins++
+				}
 			}
 			if activeAdmins <= 1 {
 				return NewBizError("系统至少需要保留一名启用中的管理员")
@@ -314,6 +376,12 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 			if exists {
 				return NewBizError("登录账号已被其他人员占用")
 			}
+			// 防止账号与他人证件号交叉冲突导致登录错位
+			if cross, err := s.users.ExistsByIdentityNo(txCtx, account, existing.UserID); err != nil {
+				return WrapBizError("校验账号与证件号冲突失败", err)
+			} else if cross {
+				return NewBizError("登录账号与其他人员的证件号冲突")
+			}
 		}
 		if identityNo != "" {
 			exists, err := s.users.ExistsByIdentityNo(txCtx, identityNo, existing.UserID)
@@ -322,6 +390,11 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 			}
 			if exists {
 				return NewBizError("证件号已被其他人员占用")
+			}
+			if cross, err := s.users.ExistsByAccount(txCtx, identityNo, existing.UserID); err != nil {
+				return WrapBizError("校验证件号与账号冲突失败", err)
+			} else if cross {
+				return NewBizError("证件号与其他人员的登录账号冲突")
 			}
 		}
 
@@ -336,6 +409,7 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 			deptName = dept.DeptName
 		}
 
+		roleOrStatusChanged := targetRole != existing.Role || targetStatus != existing.Status
 		existing.Account = account
 		existing.IdentityNo = identityNo
 		existing.Name = name
@@ -343,6 +417,12 @@ func (s *UserService) Update(ctx context.Context, operator port.Principal, input
 		existing.DeptName = deptName
 		existing.Role = targetRole
 		existing.Status = targetStatus
+		if roleOrStatusChanged {
+			if existing.TokenVersion <= 0 {
+				existing.TokenVersion = 1
+			}
+			existing.TokenVersion++
+		}
 		if err := s.users.UpdateProfile(txCtx, existing); err != nil {
 			return WrapBizError("更新人员信息失败", err)
 		}
@@ -367,7 +447,11 @@ func (s *UserService) Delete(ctx context.Context, operator port.Principal, targe
 	}
 
 	return s.tx.InTx(ctx, func(txCtx context.Context) error {
-		target, err := s.users.GetByID(txCtx, targetUserID)
+		admins, err := s.users.ListAdminsForUpdate(txCtx)
+		if err != nil {
+			return WrapBizError("校验管理员数量失败", err)
+		}
+		target, err := s.users.GetByIDForUpdate(txCtx, targetUserID)
 		if err != nil {
 			if repo.IsNotFound(err) {
 				return NewBizError("人员不存在")
@@ -378,17 +462,15 @@ func (s *UserService) Delete(ctx context.Context, operator port.Principal, targe
 			if !operator.HasAnyRole(port.RoleAdmin) {
 				return NewBizError("无权删除系统管理员账号")
 			}
-			adminCount, err := s.users.CountAdmins(txCtx, false)
-			if err != nil {
-				return WrapBizError("校验管理员数量失败", err)
-			}
-			if adminCount <= 1 {
+			if len(admins) <= 1 {
 				return NewBizError("不能删除系统最后一个管理员账号")
 			}
 			if target.Status == model.UserStatusActive {
-				activeAdmins, err := s.users.CountAdmins(txCtx, true)
-				if err != nil {
-					return WrapBizError("校验启用管理员数量失败", err)
+				activeAdmins := 0
+				for _, a := range admins {
+					if a.Status == model.UserStatusActive {
+						activeAdmins++
+					}
 				}
 				if activeAdmins <= 1 {
 					return NewBizError("系统至少需要保留一名启用中的管理员")
@@ -478,7 +560,11 @@ func (s *UserService) UpdateStatus(ctx context.Context, operator port.Principal,
 	}
 
 	return s.tx.InTx(ctx, func(txCtx context.Context) error {
-		target, err := s.users.GetByID(txCtx, targetUserID)
+		admins, err := s.users.ListAdminsForUpdate(txCtx)
+		if err != nil {
+			return WrapBizError("校验管理员数量失败", err)
+		}
+		target, err := s.users.GetByIDForUpdate(txCtx, targetUserID)
 		if err != nil {
 			if repo.IsNotFound(err) {
 				return NewBizError("人员不存在")
@@ -489,9 +575,11 @@ func (s *UserService) UpdateStatus(ctx context.Context, operator port.Principal,
 			return NewBizError("无权修改系统管理员状态")
 		}
 		if target.Role == port.RoleAdmin && target.Status == model.UserStatusActive && status == model.UserStatusDisabled {
-			activeAdmins, err := s.users.CountAdmins(txCtx, true)
-			if err != nil {
-				return WrapBizError("校验管理员数量失败", err)
+			activeAdmins := 0
+			for _, a := range admins {
+				if a.Status == model.UserStatusActive {
+					activeAdmins++
+				}
 			}
 			if activeAdmins <= 1 {
 				return NewBizError("系统至少需要保留一名启用中的管理员")
@@ -510,8 +598,10 @@ func (s *UserService) ResetPassword(ctx context.Context, operator port.Principal
 	if targetUserID == "" {
 		return NewBizError("人员 ID 不能为空")
 	}
-	if newPassword != "" && len(newPassword) < minPasswordLength {
-		return NewBizError(fmt.Sprintf("新密码长度不能少于 %d 位", minPasswordLength))
+	if newPassword != "" {
+		if err := validatePassword("新密码", newPassword); err != nil {
+			return err
+		}
 	}
 
 	target, err := s.users.GetByID(ctx, targetUserID)
@@ -538,10 +628,22 @@ func (s *UserService) ResetPassword(ctx context.Context, operator port.Principal
 	if err != nil {
 		return WrapBizError("加密新密码失败", err)
 	}
-	if err := s.users.UpdatePassword(ctx, target.UserID, string(hash)); err != nil {
-		return WrapBizError("重置密码失败", err)
-	}
-	return nil
+	return s.tx.InTx(ctx, func(txCtx context.Context) error {
+		locked, err := s.users.GetByIDForUpdate(txCtx, target.UserID)
+		if err != nil {
+			if repo.IsNotFound(err) {
+				return NewBizError("人员不存在")
+			}
+			return WrapBizError("查询人员失败", err)
+		}
+		if locked.Role == port.RoleAdmin && !operator.HasAnyRole(port.RoleAdmin) {
+			return NewBizError("无权重置系统管理员密码")
+		}
+		if err := s.users.UpdatePassword(txCtx, locked.UserID, string(hash)); err != nil {
+			return WrapBizError("重置密码失败", err)
+		}
+		return nil
+	})
 }
 
 func isValidRole(role string) bool {

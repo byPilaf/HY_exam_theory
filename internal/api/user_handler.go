@@ -171,9 +171,10 @@ func (h *UserHandler) Import(c *gin.Context) {
 		Unauthorized(c, "未登录")
 		return
 	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxExcelImportBytes+(1<<20))
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		Fail(c, "请上传 Excel 文件（字段名 file）", err)
+		Fail(c, "请上传 Excel 文件（字段名 file），大小不超过 20MB", err)
 		return
 	}
 	if fileHeader.Size > maxExcelImportBytes {

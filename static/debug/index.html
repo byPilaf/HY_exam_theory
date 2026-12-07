@@ -338,14 +338,14 @@
     <form id="loginForm" onsubmit="doLogin(event)">
       <div class="field">
         <label>账号 / 身份证号</label>
-        <input id="loginAccount" class="input" value="admin" placeholder="请输入账号或证件号" required>
+        <input id="loginAccount" class="input" value="" placeholder="请输入账号或证件号" required>
       </div>
       <div class="field">
         <label>密码</label>
-        <input id="loginPassword" type="password" class="input" value="Pms123456" placeholder="请输入密码" required>
+        <input id="loginPassword" type="password" class="input" value="" placeholder="请输入密码" required>
       </div>
       <button class="btn btn-primary" style="width:100%;padding:10px;" type="submit">登录进入工作台</button>
-      <div class="muted" style="margin-top:10px;text-align:center;">默认超管：admin / Pms123456（取决于配置文件）</div>
+      <div class="muted" style="margin-top:10px;text-align:center;">请使用配置文件初始化的管理员账号或已审核通过的账号登录</div>
     </form>
 
     <form id="regForm" class="hidden" onsubmit="doRegister(event)">
@@ -612,7 +612,7 @@
       <div class="card-hd">
         <div class="card-title">正式考试成绩与答卷记录</div>
         <div class="row-wrap">
-          <a id="recExportLink" class="btn btn-soft btn-sm" href="#" target="_blank" onclick="syncRecordExportHref()">导出 Excel 成绩单</a>
+          <a id="recExportLink" class="btn btn-soft btn-sm" href="#" target="_blank" rel="noopener noreferrer" onclick="syncRecordExportHref()">导出 Excel 成绩单</a>
           <button class="btn btn-sm" onclick="loadRecords(state.recPage)">刷新</button>
         </div>
       </div>
@@ -896,7 +896,7 @@
           <div class="field">
             <label>题目配图（可选，调用 /api/upload_file）</label>
             <div class="row">
-              <input type="file" id="qmFileInput" accept=".png,.jpg,.jpeg,.gif,.bmp" class="input" style="padding:5px;" onchange="uploadQuestionImage()">
+              <input type="file" id="qmFileInput" accept=".png,.jpg,.jpeg,.gif,.bmp,.webp" class="input" style="padding:5px;" onchange="uploadQuestionImage()">
               <button type="button" class="btn btn-sm" onclick="clearQuestionImage()">清除</button>
             </div>
             <input type="hidden" id="qmImageFileId">
@@ -943,7 +943,7 @@
       <div class="modal-bd">
         <div class="row" style="justify-content:space-between;margin-bottom:14px;padding:10px 12px;background:#f8fafc;border-radius:8px;">
           <span class="muted">请使用标准 .xlsx 模板（支持判断/单选/多选/填空与嵌入图片）</span>
-          <a id="downloadBankTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/bank/import/template" target="_blank">下载题库导入模板</a>
+          <a id="downloadBankTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/bank/import/template" target="_blank" rel="noopener noreferrer">下载题库导入模板</a>
         </div>
         <div id="imNewBankFields">
           <div class="field"><label>新建题库名称 *</label><input id="imBankName" class="input" placeholder="请输入新题库名称"></div>
@@ -1024,7 +1024,7 @@
       <div class="modal-bd">
         <div class="row" style="justify-content:space-between;margin-bottom:12px;">
           <span class="muted">模板会自动附带当前系统部门树参考</span>
-          <a id="downloadUserTplLink" class="btn btn-soft btn-sm" href="/api/admin/user/import/template" target="_blank">下载人员模板</a>
+          <a id="downloadUserTplLink" class="btn btn-soft btn-sm" href="/api/admin/user/import/template" target="_blank" rel="noopener noreferrer">下载人员模板</a>
         </div>
         <div class="field"><label>选择 .xlsx 文件 *</label><input id="uimFile" type="file" accept=".xlsx" class="input" required></div>
         <div id="uimResultBox" class="hidden" style="margin-top:12px;"></div>
@@ -1217,7 +1217,7 @@
     <div class="modal-ft" style="justify-content:space-between;">
       <button type="button" class="btn btn-danger btn-sm" onclick="refreshExamCodeInModal()">刷新短码（作废旧码）</button>
       <div class="row">
-        <a id="eqrDownloadLink" class="btn btn-soft btn-sm" href="#" target="_blank">下载 PNG</a>
+        <a id="eqrDownloadLink" class="btn btn-soft btn-sm" href="#" target="_blank" rel="noopener noreferrer">下载 PNG</a>
         <button type="button" class="btn btn-sm" onclick="closeModal('examQRModal')">关闭</button>
       </div>
     </div>
@@ -1290,7 +1290,7 @@
           <div class="row-wrap" style="justify-content:space-between;margin-bottom:10px;">
             <strong style="font-size:13px;">Excel 批量导入本场考生名单</strong>
             <div class="row-wrap">
-              <a id="downloadParticipantTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/exam/participant/import/template" target="_blank">下载名单模板</a>
+              <a id="downloadParticipantTplLink" class="btn btn-soft btn-sm" href="/api/admin/theory/exam/participant/import/template" target="_blank" rel="noopener noreferrer">下载名单模板</a>
               <button type="button" class="btn btn-sm" onclick="toggleParticipantPanel('')">收起</button>
             </div>
           </div>
@@ -1503,6 +1503,10 @@ function toast(msg, isErr = false) {
 }
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+// escJS 用于内联 onclick="fn('${escJS(val)}')"，先转义 JS 单引号字符串再做 HTML 属性转义，防止单引号闭合报错或 XSS。
+function escJS(s) {
+  return esc(String(s ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n'));
 }
 function openModal(id) { document.getElementById(id).classList.add('show'); }
 function closeModal(id) { document.getElementById(id).classList.remove('show'); }
@@ -1750,7 +1754,7 @@ function renderKnowledgeChips() {
     const act = state.curKnowledgeId === k.knowledge_id ? 'active' : '';
     chips.push(`<span class="chip ${act}" onclick="filterKnowledge('${k.knowledge_id}')">
       ${esc(k.knowledge_name)} (${k.question_count})
-      <span class="chip-x" title="删除知识点" onclick="event.stopPropagation();deleteKnowledge('${k.knowledge_id}','${esc(k.knowledge_name)}')">×</span>
+      <span class="chip-x" title="删除知识点" onclick="event.stopPropagation();deleteKnowledge('${k.knowledge_id}','${escJS(k.knowledge_name)}')">×</span>
     </span>`);
   });
   document.getElementById('knowledgeChips').innerHTML = chips.join('');
@@ -2082,8 +2086,8 @@ function renderDeptNodes(nodes, depth) {
       <div class="dept-node ${state.curDeptId === n.dept_id ? 'active' : ''}" style="padding-left:${10 + depth * 16}px;" onclick="selectDept('${n.dept_id}')">
         <span>${esc(n.dept_name)}</span>
         <span class="row" style="gap:4px;">
-          <button class="btn btn-sm" style="padding:1px 6px;" title="添加子部门" onclick="event.stopPropagation();openDeptModal('${n.dept_id}','${esc(n.dept_name_all)}')">+</button>
-          <button class="btn btn-danger btn-sm" style="padding:1px 6px;" title="删除部门" onclick="event.stopPropagation();deleteDept('${n.dept_id}','${esc(n.dept_name)}')">×</button>
+          <button class="btn btn-sm" style="padding:1px 6px;" title="添加子部门" onclick="event.stopPropagation();openDeptModal('${n.dept_id}','${escJS(n.dept_name_all)}')">+</button>
+          <button class="btn btn-danger btn-sm" style="padding:1px 6px;" title="删除部门" onclick="event.stopPropagation();deleteDept('${n.dept_id}','${escJS(n.dept_name)}')">×</button>
         </span>
       </div>
       ${renderDeptNodes(n.children, depth + 1)}
@@ -2151,7 +2155,7 @@ async function loadUsers(page = 1) {
         <div class="row" style="gap:4px;">
           <button class="btn btn-sm" onclick="openUserModal('${u.user_id}')">编辑</button>
           <button class="btn btn-sm" onclick="toggleUserStatus('${u.user_id}', ${u.status===1?0:1})">${u.status===1?'停用':'启用'}</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.user_id}','${esc(u.name)}')">删除</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteUser('${u.user_id}','${escJS(u.name)}')">删除</button>
         </div>
       </td>
     </tr>`).join('');
@@ -2252,7 +2256,7 @@ async function submitUserImport(e) {
     return;
   }
   toast('导入成功');
-  box.innerHTML = `<div style="padding:8px 10px;background:var(--success-soft);color:var(--success);border-radius:7px;">导入完成：新增 ${res.data?.imported || 0} 人。</div>`;
+  box.innerHTML = `<div style="padding:8px 10px;background:var(--success-soft);color:var(--success);border-radius:7px;">导入完成：新增 ${res.data?.imported_count ?? 0} 人。</div>`;
   loadUsers(1);
 }
 
@@ -2353,7 +2357,7 @@ async function loadPapers(page = 1) {
           <div class="row" style="gap:4px;">
             <button class="btn btn-soft btn-sm" onclick="previewPaper('${p.paper_id}')">预览</button>
             <button class="btn btn-sm" onclick="openPaperModal('${p.paper_id}')">编辑</button>
-            <button class="btn btn-danger btn-sm" onclick="deletePaper('${p.paper_id}','${esc(p.paper_name)}')">删除</button>
+            <button class="btn btn-danger btn-sm" onclick="deletePaper('${p.paper_id}','${escJS(p.paper_name)}')">删除</button>
           </div>
         </td>
       </tr>`;
@@ -3010,10 +3014,10 @@ async function loadExams(page = 1) {
         <td>
           <div class="row-wrap" style="gap:4px;">
             <button class="btn btn-soft btn-sm" onclick="openExamQRModal('${ex.exam_id}')">二维码</button>
-            <button class="btn btn-soft btn-sm" onclick="openExamParticipants('${ex.exam_id}','${esc(ex.title)}')">名单</button>
-            ${ex.running_count > 0 ? `<button class="btn btn-danger btn-sm" onclick="collectExam('${ex.exam_id}','${esc(ex.title)}', ${ex.running_count})">收卷(${ex.running_count})</button>` : ''}
+            <button class="btn btn-soft btn-sm" onclick="openExamParticipants('${ex.exam_id}','${escJS(ex.title)}')">名单</button>
+            ${ex.running_count > 0 ? `<button class="btn btn-danger btn-sm" onclick="collectExam('${ex.exam_id}','${escJS(ex.title)}', ${ex.running_count})">收卷(${ex.running_count})</button>` : ''}
             <button class="btn btn-sm" onclick="openExamModal('${ex.exam_id}')">编辑</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteExam('${ex.exam_id}','${esc(ex.title)}')">删除</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteExam('${ex.exam_id}','${escJS(ex.title)}')">删除</button>
           </div>
         </td>
       </tr>`;
@@ -3254,7 +3258,7 @@ async function loadExamParticipants(page = 1) {
         <td><span class="badge ${p.user_id ? 'b-emerald' : 'b-slate'}">${p.user_id ? '已关联账号' : '待扫码绑定'}</span></td>
         <td><span class="badge ${statusCls}">${esc(p.attempt_status_name)}${scoreText}</span></td>
         <td>
-          <button class="btn btn-danger btn-sm" onclick="deleteParticipants(['${p.participant_id}'], '${esc(p.user_name)}')">移除</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteParticipants(['${p.participant_id}'], '${escJS(p.user_name)}')">移除</button>
         </td>
       </tr>`;
     }).join('');
@@ -3496,7 +3500,7 @@ async function loadRecords(page = 1) {
         <td>
           <div class="row-wrap" style="gap:4px;">
             <button class="btn btn-soft btn-sm" onclick="openRecordDetail('${r.attempt_id}')">答卷详情</button>
-            ${r.status !== 3 ? `<button class="btn btn-danger btn-sm" onclick="voidRecord('${r.attempt_id}','${esc(r.user_name)}')">作废重考</button>` : ''}
+            ${r.status !== 3 ? `<button class="btn btn-danger btn-sm" onclick="voidRecord('${r.attempt_id}','${escJS(r.user_name)}')">作废重考</button>` : ''}
           </div>
         </td>
       </tr>`;
@@ -3721,6 +3725,15 @@ function renderStudentAttemptModal(d) {
       }, 1000);
     }
     document.getElementById('saQuestionList').innerHTML = (d.questions || []).map(q => renderInteractiveQuestionCard(q)).join('');
+  } else if (d.status === 3) {
+    submitBtn.classList.add('hidden');
+    cdEl.textContent = d.status_name || '已作废';
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div style="color:var(--danger);font-size:13px;font-weight:600;">该答卷已被作废，为防止泄题不展示标准答案与解析；请关闭弹窗后重新开始考试。</div>
+      ${d.void_reason ? `<div style="color:var(--danger);margin-top:6px;font-size:12px;">作废原因：${esc(d.void_reason)}</div>` : ''}
+    `;
+    document.getElementById('saQuestionList').innerHTML = (d.questions || []).map(q => renderGradedQuestionCard(q)).join('');
   } else {
     submitBtn.classList.add('hidden');
     cdEl.textContent = d.submit_type_name || d.status_name;

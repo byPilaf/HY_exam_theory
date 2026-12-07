@@ -107,7 +107,10 @@ func TestDrawAndGradeAttemptQuestions(t *testing.T) {
 	rows[1].UserAnswer = &s2
 	rows[2].UserAnswer = &s3
 
-	patches, totalScore, correctCount := gradeAttemptQuestions(rows)
+	patches, totalScore, correctCount, err := gradeAttemptQuestions(rows)
+	if err != nil {
+		t.Fatalf("判分失败: %v", err)
+	}
 	if len(patches) != 3 {
 		t.Fatalf("应返回 3 条判分补丁，实际 %d", len(patches))
 	}
@@ -226,5 +229,70 @@ func TestBuildRecordExportExcelBytes(t *testing.T) {
 	}
 	if sheetRows[1][3] != "张三" || sheetRows[1][9] != "92.5" || sheetRows[1][11] != "优秀" {
 		t.Fatalf("导出数据内容异常: %+v", sheetRows[1])
+	}
+}
+
+func TestBuildCompactPaperSnapshot_StripsFrozenPool(t *testing.T) {
+	def := theory.Paper{
+		PaperID:         uuid.New(),
+		Name:            "大型随机卷",
+		BankID:          uuid.New(),
+		TotalScore:      100,
+		GradeScale:      theory.ScaleFour,
+		ExcellentScore:  90,
+		GoodScore:       80,
+		PassScore:       60,
+		DurationSeconds: 3600,
+		Mode:            theory.ModeRandom,
+		Questions:       []theory.PaperQuestion{{QuestionID: uuid.New(), Score: 10, Sort: 1}},
+		Rules:           []theory.Rule{{PickCount: 10, ScoreEach: 10, Sort: 1}},
+		FrozenQuestions: []theory.FrozenQuestion{
+			{QuestionID: uuid.New(), Type: theory.TypeSingle, Stem: "非常长的题干内容", Analysis: "解析"},
+		},
+	}
+
+	raw, err := buildCompactPaperSnapshot(def)
+	if err != nil {
+		t.Fatalf("生成精简快照失败: %v", err)
+	}
+	var parsed theory.Paper
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		t.Fatalf("反序列化精简快照失败: %v", err)
+	}
+	if parsed.Name != "大型随机卷" || parsed.PassScore != 60 || parsed.ExcellentScore != 90 || parsed.TotalScore != 100 {
+		t.Fatalf("精简快照丢失了必要元数据: %+v", parsed)
+	}
+	if len(parsed.FrozenQuestions) != 0 || len(parsed.Questions) != 0 || len(parsed.Rules) != 0 {
+		t.Fatalf("精简快照应剥离 FrozenQuestions/Questions/Rules，实际 %+v", parsed)
+	}
+}
+
+func TestGradeAttemptQuestions_RejectsCorruptJSON(t *testing.T) {
+	rows := []model.AttemptQuestion{
+		{
+			ID:             uuid.NewString(),
+			QuestionSort:   1,
+			QuestionType:   int16(theory.TypeSingle),
+			QuestionAnswer: "{invalid-json",
+			Score:          10,
+		},
+	}
+	if _, _, _, err := gradeAttemptQuestions(rows); err == nil {
+		t.Fatalf("标准答案 JSON 损坏时必须返回错误，不可静默判 0 分")
+	}
+}
+
+func TestSanitizeExcelFormulaAndFileName(t *testing.T) {
+	if got := sanitizeExcelFormulaCell("=SUM(A1:A2)"); got != "'=SUM(A1:A2)" {
+		t.Errorf("公式开头应前置单引号，实际 %q", got)
+	}
+	if got := sanitizeExcelFormulaCell("+12345"); got != "'+12345" {
+		t.Errorf("+ 开头应前置单引号，实际 %q", got)
+	}
+	if got := sanitizeExcelFormulaCell("张三"); got != "张三" {
+		t.Errorf("普通文本不应被修改，实际 %q", got)
+	}
+	if got := sanitizeExportFileName("2026/安全:考核*第1期\n"); got != "2026_安全_考核_第1期" {
+		t.Errorf("非法文件名字符清洗异常，实际 %q", got)
 	}
 }

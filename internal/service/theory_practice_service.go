@@ -663,7 +663,7 @@ func (s *TheoryPracticeService) GetPracticeInfo(ctx context.Context, principal p
 
 	now := time.Now()
 	if practice.Status == model.PracticeStatusRunning && practice.DeadlineAt != nil && !now.Before(*practice.DeadlineAt) {
-		if err := s.settlePractice(ctx, practice.PracticeID); err != nil {
+		if _, err := s.settlePractice(ctx, practice.PracticeID); err != nil {
 			return nil, err
 		}
 		if refreshed, rErr := s.practices.GetByID(ctx, practice.PracticeID); rErr == nil {
@@ -770,17 +770,13 @@ func (s *TheoryPracticeService) SavePracticeAnswer(ctx context.Context, principa
 			if err := s.practices.UpdateCounts(txCtx, practice.PracticeID, counts.AnsweredCount, counts.CorrectCount); err != nil {
 				return WrapBizError("更新练习进度失败", err)
 			}
-			allQ, err := s.practices.ListQuestions(txCtx, practice.PracticeID)
+			nextIDStr, err := s.practices.FindFirstUnansweredID(txCtx, practice.PracticeID)
 			if err != nil {
 				return WrapBizError("查询下一题失败", err)
 			}
 			var nextID *string
-			for _, row := range allQ {
-				if !row.Answered {
-					idCopy := row.ID
-					nextID = &idCopy
-					break
-				}
+			if nextIDStr != "" {
+				nextID = &nextIDStr
 			}
 			result = &PracticeAnswerResult{
 				ID:               q.ID,
@@ -839,7 +835,9 @@ func (s *TheoryPracticeService) SavePracticeAnswer(ctx context.Context, principa
 	})
 
 	if errors.Is(err, errPracticeExpired) {
-		_ = s.settlePractice(ctx, practiceID)
+		if _, sErr := s.settlePractice(ctx, practiceID); sErr != nil {
+			return nil, sErr
+		}
 		return nil, NewBizError("练习时间已到，系统已自动交卷")
 	}
 	if err != nil {
@@ -865,7 +863,7 @@ func (s *TheoryPracticeService) FinishPractice(ctx context.Context, principal po
 		return nil, NewBizError("无权操作该练习")
 	}
 	if practice.Status == model.PracticeStatusRunning {
-		if err := s.settlePractice(ctx, practice.PracticeID); err != nil {
+		if _, err := s.settlePractice(ctx, practice.PracticeID); err != nil {
 			return nil, err
 		}
 	}
@@ -876,7 +874,7 @@ func (s *TheoryPracticeService) FinishPractice(ctx context.Context, principal po
 func (s *TheoryPracticeService) ListPractices(ctx context.Context, principal port.Principal, in PracticeListInput) (*repo.PageResult[PracticeListItemDTO], error) {
 	if dueIDs, err := s.practices.ListDueTimeoutIDsByUser(ctx, principal.UserID, 100); err == nil {
 		for _, id := range dueIDs {
-			_ = s.settlePractice(ctx, id)
+			_, _ = s.settlePractice(ctx, id)
 		}
 	}
 
@@ -933,17 +931,50 @@ func (s *TheoryPracticeService) ListPractices(ctx context.Context, principal por
 
 // SettleExpiredPractices 扫描并自动结算所有已过截止时间的进行中模拟练习，返回本次实际结算条数。
 func (s *TheoryPracticeService) SettleExpiredPractices(ctx context.Context, limit int) (int, error) {
-	ids, err := s.practices.ListDueTimeoutIDs(ctx, limit)
-	if err != nil {
-		return 0, err
+	return s.settleExpiredPractices(ctx, limit, nil)
+}
+
+func (s *TheoryPracticeService) settleExpiredPractices(ctx context.Context, batchSize int, onItemErr func(error)) (int, error) {
+	if batchSize <= 0 {
+		batchSize = 100
 	}
-	settled := 0
-	for _, id := range ids {
-		if err := s.settlePractice(ctx, id); err == nil {
-			settled++
+	const maxBatches = 10
+	settledTotal := 0
+	var cursorDeadline *time.Time
+	cursorID := ""
+
+	for batch := 0; batch < maxBatches; batch++ {
+		if ctx.Err() != nil {
+			return settledTotal, ctx.Err()
+		}
+		items, err := s.practices.ListDueTimeoutItemsAfter(ctx, cursorDeadline, cursorID, batchSize)
+		if err != nil {
+			return settledTotal, err
+		}
+		if len(items) == 0 {
+			break
+		}
+		for _, item := range items {
+			settled, err := s.settlePractice(ctx, item.ID)
+			if err != nil {
+				if onItemErr != nil && ctx.Err() == nil {
+					onItemErr(fmt.Errorf("超时自动结算练习 %s 失败: %w", item.ID, err))
+				}
+				continue
+			}
+			if settled {
+				settledTotal++
+			}
+		}
+		last := items[len(items)-1]
+		dl := last.DeadlineAt
+		cursorDeadline = &dl
+		cursorID = last.ID
+		if len(items) < batchSize {
+			break
 		}
 	}
-	return settled, nil
+	return settledTotal, nil
 }
 
 // StartTimeoutFinishLoop 启动后台定时协程，周期性自动结算已超时的模拟练习（启动时立即补偿一次）。
@@ -952,9 +983,16 @@ func (s *TheoryPracticeService) StartTimeoutFinishLoop(ctx context.Context, inte
 		interval = 10 * time.Second
 	}
 	runOnce := func() {
-		n, err := s.SettleExpiredPractices(ctx, 100)
+		defer func() {
+			if rec := recover(); rec != nil && onError != nil && ctx.Err() == nil {
+				onError(fmt.Errorf("模拟练习超时自动结算发生 panic: %v", rec))
+			}
+		}()
+		runCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		n, err := s.settleExpiredPractices(runCtx, 100, onError)
 		if err != nil {
-			if onError != nil {
+			if onError != nil && ctx.Err() == nil {
 				onError(err)
 			}
 			return
@@ -979,9 +1017,10 @@ func (s *TheoryPracticeService) StartTimeoutFinishLoop(ctx context.Context, inte
 // ---------- 内部结算与辅助函数 ----------
 
 // settlePractice 在独立事务内对进行中练习执行幂等结算：
-// 题库练习汇总已答/答对数；模拟练习按整数分统一判分、分桶批量写回并换算等级。
-func (s *TheoryPracticeService) settlePractice(ctx context.Context, practiceID string) error {
-	return s.tx.InTx(ctx, func(txCtx context.Context) error {
+// 题库练习汇总已答/答对数；模拟练习按整数分统一判分、分桶批量写回并换算等级；返回本次是否实际完成结算。
+func (s *TheoryPracticeService) settlePractice(ctx context.Context, practiceID string) (bool, error) {
+	settled := false
+	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
 		practice, err := s.practices.GetByIDForUpdate(txCtx, practiceID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -1008,10 +1047,18 @@ func (s *TheoryPracticeService) settlePractice(ctx context.Context, practiceID s
 					correct++
 				}
 			}
-			return s.practices.MarkFinished(txCtx, practice.PracticeID, now, answered, correct, nil, "")
+			affected, err := s.practices.MarkFinished(txCtx, practice.PracticeID, now, answered, correct, nil, "")
+			if err != nil {
+				return err
+			}
+			settled = affected > 0
+			return nil
 
 		case model.PracticeTypeMock:
-			patches, totalScore, answeredCount, correctCount := gradePracticeQuestions(qRows)
+			patches, totalScore, answeredCount, correctCount, err := gradePracticeQuestions(qRows)
+			if err != nil {
+				return err
+			}
 			if err := s.practices.BatchUpdateQuestionGrades(txCtx, patches); err != nil {
 				return WrapBizError("写回模拟练习判分结果失败", err)
 			}
@@ -1022,12 +1069,18 @@ func (s *TheoryPracticeService) settlePractice(ctx context.Context, practiceID s
 				ExcellentScore: practice.ExcellentScore,
 				TotalScore:     practice.TotalScore,
 			}, totalScore)
-			return s.practices.MarkFinished(txCtx, practice.PracticeID, now, answeredCount, correctCount, &totalScore, level)
+			affected, err := s.practices.MarkFinished(txCtx, practice.PracticeID, now, answeredCount, correctCount, &totalScore, level)
+			if err != nil {
+				return err
+			}
+			settled = affected > 0
+			return nil
 
 		default:
 			return NewBizError("练习类型无效")
 		}
 	})
+	return settled, err
 }
 
 // loadQuestionMetaMaps 批量加载试题关联的知识点名称与配图路径映射。
@@ -1103,7 +1156,7 @@ func selectPracticeBankQuestions(candidates []model.Question, order string, requ
 }
 
 // gradePracticeQuestions 对模拟练习整套题目执行判分，返回分桶补丁、总分（整数分累加）、已答题数与答对题数。
-func gradePracticeQuestions(questions []model.PracticeQuestion) ([]repo.QuestionGradePatch, float64, int, int) {
+func gradePracticeQuestions(questions []model.PracticeQuestion) ([]repo.QuestionGradePatch, float64, int, int, error) {
 	patches := make([]repo.QuestionGradePatch, 0, len(questions))
 	var totalCents int64
 	answeredCount := 0
@@ -1111,11 +1164,15 @@ func gradePracticeQuestions(questions []model.PracticeQuestion) ([]repo.Question
 
 	for _, q := range questions {
 		var ans theory.Answer
-		_ = json.Unmarshal([]byte(q.QuestionAnswer), &ans)
+		if err := json.Unmarshal([]byte(q.QuestionAnswer), &ans); err != nil {
+			return nil, 0, 0, 0, WrapBizError(fmt.Sprintf("解析第 %d 题标准答案失败", q.QuestionSort), err)
+		}
 
 		var uAns theory.UserAnswer
 		if q.UserAnswer != nil && strings.TrimSpace(*q.UserAnswer) != "" {
-			_ = json.Unmarshal([]byte(*q.UserAnswer), &uAns)
+			if err := json.Unmarshal([]byte(*q.UserAnswer), &uAns); err != nil {
+				return nil, 0, 0, 0, WrapBizError(fmt.Sprintf("解析第 %d 题作答内容失败", q.QuestionSort), err)
+			}
 		}
 		qType := int(q.QuestionType)
 		if theory.Answered(qType, uAns) {
@@ -1134,7 +1191,7 @@ func gradePracticeQuestions(questions []model.PracticeQuestion) ([]repo.Question
 			GotScore:  gotScore,
 		})
 	}
-	return patches, float64(totalCents) / 100, answeredCount, correctCount
+	return patches, float64(totalCents) / 100, answeredCount, correctCount, nil
 }
 
 // buildPracticeQuestionDTO 将练习题目模型转换为 DTO；reveal=false 时隐藏标准答案、解析与判分。

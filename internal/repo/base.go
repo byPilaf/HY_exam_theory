@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 
 	"exam-theory/internal/db"
 
@@ -51,4 +52,33 @@ type PageResult[T any] struct {
 	Total    int64 `json:"total"`     // 总记录数
 	Page     int   `json:"page"`      // 当前页码
 	PageSize int   `json:"page_size"` // 每页条数
+}
+
+// LikePattern 构造跨库兼容的模糊查询匹配模式（配合 SQL `LIKE ? ESCAPE '!'` 使用），
+// 防止用户输入 `%`、`_`、`!` 通配符导致意外全表匹配。
+func LikePattern(keyword string) string {
+	s := strings.ToLower(strings.TrimSpace(keyword))
+	s = strings.ReplaceAll(s, "!", "!!")
+	s = strings.ReplaceAll(s, "%", "!%")
+	s = strings.ReplaceAll(s, "_", "!_")
+	return "%" + s + "%"
+}
+
+// ChunkStrings 将字符串切片按指定批大小分片，避免大批量 IN 查询触及参数上限。
+func ChunkStrings(items []string, chunkSize int) [][]string {
+	if len(items) == 0 {
+		return nil
+	}
+	if chunkSize <= 0 {
+		chunkSize = 500
+	}
+	chunks := make([][]string, 0, (len(items)+chunkSize-1)/chunkSize)
+	for start := 0; start < len(items); start += chunkSize {
+		end := start + chunkSize
+		if end > len(items) {
+			end = len(items)
+		}
+		chunks = append(chunks, items[start:end])
+	}
+	return chunks
 }

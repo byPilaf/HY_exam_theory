@@ -29,10 +29,7 @@ func Open(cfg config.DatabaseConfig) (*gorm.DB, error) {
 }
 
 func openPostgresCompatible(cfg config.DatabaseConfig) (*gorm.DB, error) {
-	dsn := fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=%s",
-		cfg.Host, cfg.Port, cfg.User, cfg.Password, cfg.DBName, cfg.SSLMode, cfg.TimeZone,
-	)
+	dsn := buildPostgresDSN(cfg)
 	sqlDB, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("打开数据库连接失败: %w", err)
@@ -59,6 +56,27 @@ func openPostgresCompatible(cfg config.DatabaseConfig) (*gorm.DB, error) {
 		return nil, fmt.Errorf("初始化 GORM 失败: %w", err)
 	}
 	return gormDB, nil
+}
+
+// buildPostgresDSN 构造安全转义后的 lib/pq key=value 连接串，防止密码/库名含空格、单引号或反斜杠时解析失败。
+func buildPostgresDSN(cfg config.DatabaseConfig) string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s TimeZone=%s",
+		quotePGConnValue(cfg.Host),
+		cfg.Port,
+		quotePGConnValue(cfg.User),
+		quotePGConnValue(cfg.Password),
+		quotePGConnValue(cfg.DBName),
+		quotePGConnValue(cfg.SSLMode),
+		quotePGConnValue(cfg.TimeZone),
+	)
+}
+
+// quotePGConnValue 按 lib/pq 连接串规则对单个参数值转义并加单引号。
+func quotePGConnValue(v string) string {
+	escaped := strings.ReplaceAll(v, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `'`, `\'`)
+	return "'" + escaped + "'"
 }
 
 func parseGormLogLevel(level string) gormlogger.LogLevel {

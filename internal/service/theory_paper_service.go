@@ -532,13 +532,11 @@ func (s *TheoryPaperService) PaperInfo(ctx context.Context, paperID string) (*Pa
 			return nil, WrapBizError("查询知识点名称失败", err)
 		}
 
+		hasSurplus = computePaperHasSurplus(int(paper.PaperMode), rules, pool)
 		for i, row := range ruleRows {
 			rule := rules[i]
 			questionCount += rule.PickCount
 			candidates := rule.Candidates(pool)
-			if candidates > rule.PickCount {
-				hasSurplus = true
-			}
 			kStrIDs := make([]string, 0, len(rule.KnowledgeIDs))
 			kStrNames := make([]string, 0, len(rule.KnowledgeIDs))
 			for _, kid := range rule.KnowledgeIDs {
@@ -604,17 +602,17 @@ func buildValidatedPaperInput(in PaperSaveInput, isEdit bool) (theory.Paper, err
 		Name:            strings.TrimSpace(in.PaperName),
 		Detail:          detail,
 		BankID:          bankUUID,
-		TotalScore:      theory.Round2(in.TotalScore),
+		TotalScore:      in.TotalScore,
 		GradeScale:      in.GradeScale,
-		PassScore:       theory.Round2(in.PassScore),
+		PassScore:       in.PassScore,
 		DurationSeconds: in.DurationSeconds,
 		Mode:            in.PaperMode,
 		Questions:       make([]theory.PaperQuestion, 0),
 		Rules:           make([]theory.Rule, 0),
 	}
 	if in.GradeScale == theory.ScaleFour {
-		paper.ExcellentScore = theory.Round2(in.ExcellentScore)
-		paper.GoodScore = theory.Round2(in.GoodScore)
+		paper.ExcellentScore = in.ExcellentScore
+		paper.GoodScore = in.GoodScore
 	}
 
 	if in.PaperMode == theory.ModeFixed {
@@ -623,10 +621,14 @@ func buildValidatedPaperInput(in PaperSaveInput, isEdit bool) (theory.Paper, err
 			if err != nil || qid == uuid.Nil {
 				return theory.Paper{}, NewBizError(fmt.Sprintf("第 %d 道试题 ID 格式无效", i+1))
 			}
+			sortNo := item.Sort
+			if sortNo <= 0 {
+				sortNo = i + 1
+			}
 			paper.Questions = append(paper.Questions, theory.PaperQuestion{
 				QuestionID: qid,
-				Score:      theory.Round2(item.Score),
-				Sort:       i + 1,
+				Score:      item.Score,
+				Sort:       sortNo,
 			})
 		}
 	} else if in.PaperMode == theory.ModeRandom {
@@ -635,25 +637,45 @@ func buildValidatedPaperInput(in PaperSaveInput, isEdit bool) (theory.Paper, err
 			if err != nil {
 				return theory.Paper{}, err
 			}
-			scores := normalizeRuleDefaultScores(r.DefaultScores)
+			scores, err := normalizeRuleDefaultScores(r.DefaultScores, i+1)
+			if err != nil {
+				return theory.Paper{}, err
+			}
 			var qType *int
 			if r.QuestionType != nil {
 				v := *r.QuestionType
 				qType = &v
+			}
+			sortNo := r.Sort
+			if sortNo <= 0 {
+				sortNo = i + 1
 			}
 			paper.Rules = append(paper.Rules, theory.Rule{
 				QuestionType:  qType,
 				KnowledgeIDs:  kIDs,
 				DefaultScores: scores,
 				PickCount:     r.PickCount,
-				ScoreEach:     theory.Round2(r.ScoreEach),
-				Sort:          i + 1,
+				ScoreEach:     r.ScoreEach,
+				Sort:          sortNo,
 			})
 		}
 	}
 
+	// 先使用原始分值执行严格校验（防止如 100.123 或 0.006 在校验前被静默四舍五入放行），通过后再规范化两位小数。
 	if err := theory.ValidatePaper(paper); err != nil {
 		return theory.Paper{}, NewBizError(err.Error())
+	}
+	paper.TotalScore = theory.Round2(paper.TotalScore)
+	paper.PassScore = theory.Round2(paper.PassScore)
+	if paper.GradeScale == theory.ScaleFour {
+		paper.ExcellentScore = theory.Round2(paper.ExcellentScore)
+		paper.GoodScore = theory.Round2(paper.GoodScore)
+	}
+	for i := range paper.Questions {
+		paper.Questions[i].Score = theory.Round2(paper.Questions[i].Score)
+	}
+	for i := range paper.Rules {
+		paper.Rules[i].ScoreEach = theory.Round2(paper.Rules[i].ScoreEach)
 	}
 	return paper, nil
 }
@@ -743,14 +765,17 @@ func parseRuleKnowledgeIDs(raw []string, ruleIndex int) ([]uuid.UUID, error) {
 	return out, nil
 }
 
-// normalizeRuleDefaultScores 规范化并去重抽题规则中的限定分值列表。
-func normalizeRuleDefaultScores(raw []float64) []float64 {
+// normalizeRuleDefaultScores 校验并去重抽题规则中的限定分值列表。
+func normalizeRuleDefaultScores(raw []float64, ruleIndex int) ([]float64, error) {
 	if len(raw) == 0 {
-		return []float64{}
+		return []float64{}, nil
 	}
 	seen := make(map[int64]bool, len(raw))
 	out := make([]float64, 0, len(raw))
 	for _, v := range raw {
+		if !theory.ValidScore(v) {
+			return nil, NewBizError(fmt.Sprintf("第 %d 条抽题规则的限定默认分值 %v 不合法（须为 0.01~9999.99 且最多两位小数）", ruleIndex, v))
+		}
 		rounded := theory.Round2(v)
 		cents := theory.Cents(rounded)
 		if !seen[cents] {
@@ -758,7 +783,7 @@ func normalizeRuleDefaultScores(raw []float64) []float64 {
 			out = append(out, rounded)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // toPaperDTO 将试卷主表 Model 转换为对外 DTO。

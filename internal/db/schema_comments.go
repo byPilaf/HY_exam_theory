@@ -45,6 +45,7 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 				"dept_name":     "所属部门/单位名称（冗余快照）",
 				"role":          "角色：admin 管理员 / manager 考务教员 / examinee 考生",
 				"status":        "账号状态：1 正常 / 0 停用",
+				"token_version": "登录凭证版本号（改密/改角色/停用/删除时递增以立即失效旧 JWT）",
 				"create_at":     "创建时间",
 				"update_at":     "更新时间",
 				"delete_at":     "软删除时间（为空表示未删除）",

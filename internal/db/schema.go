@@ -31,6 +31,7 @@ func InitSchema(gormDB *gorm.DB) error {
 			dept_name varchar(200) NOT NULL DEFAULT '',
 			role varchar(20) NOT NULL DEFAULT 'examinee',
 			status smallint NOT NULL DEFAULT 1,
+			token_version integer NOT NULL DEFAULT 1,
 			create_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			update_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			delete_at timestamptz
@@ -259,20 +260,25 @@ func InitSchema(gormDB *gorm.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_et_file_hash ON exam_theory_file(file_hash)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_knowledge_bank ON exam_theory_knowledge(bank_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_question_bank ON exam_theory_question(bank_id, question_type)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_question_knowledge ON exam_theory_question(knowledge_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_paper_bank ON exam_theory_paper(bank_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_paper_q_paper ON exam_theory_paper_question(paper_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_paper_q_question ON exam_theory_paper_question(question_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_paper_rule_paper ON exam_theory_paper_rule(paper_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uk_et_exam_entry_code ON exam_theory_exam(entry_code)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_exam_paper ON exam_theory_exam(paper_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_exam_external ON exam_theory_exam(external_exam_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_participant_exam ON exam_theory_exam_participant(exam_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_participant_identity ON exam_theory_exam_participant(exam_id, identity_no)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_participant_user ON exam_theory_exam_participant(exam_id, user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_participant_user_only ON exam_theory_exam_participant(user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_participant_identity_only ON exam_theory_exam_participant(identity_no)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_attempt_exam ON exam_theory_attempt(exam_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_attempt_participant ON exam_theory_attempt(participant_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_attempt_status_deadline ON exam_theory_attempt(status, deadline_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_attempt_q_attempt ON exam_theory_attempt_question(attempt_id, question_sort)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_practice_user ON exam_theory_practice(user_id, status, create_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_et_practice_status_deadline ON exam_theory_practice(status, deadline_at)`,
 		`CREATE INDEX IF NOT EXISTS idx_et_practice_q_practice ON exam_theory_practice_question(practice_id, question_sort)`,
 	}
 
@@ -286,6 +292,7 @@ func InitSchema(gormDB *gorm.DB) error {
 	// 只需在此处追加一条 ColumnMigration，启动时会自动按库内实际列状态幂等补齐。
 	columnMigrations := []ColumnMigration{
 		{Table: "exam_theory_user", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
+		{Table: "exam_theory_user", Column: "token_version", Definition: "integer NOT NULL DEFAULT 1"},
 		{Table: "exam_theory_user_register", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
 		{Table: "exam_theory_exam", Column: "auto_open_done", Definition: "boolean NOT NULL DEFAULT false"},
 	}

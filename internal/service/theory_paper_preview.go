@@ -324,17 +324,30 @@ func decodeModelRules(rows []model.PaperRule) ([]theory.Rule, error) {
 	return rules, nil
 }
 
-// computePaperHasSurplus 判断随机卷是否留有题目余量（至少一条规则候选数 > 抽取数）。
+// computePaperHasSurplus 判断随机卷是否真正存在题目余量：
+// 必须同时满足：全部规则命中题目的去重并集数量 > 总抽取题数，且至少有一条规则自身候选数 > 抽取数。
+// 避免规则候选池重叠（例如总池 10 题、规则 1 任选 5 题 + 规则 2 限定知识点 5 题）时误判存在余量。
 func computePaperHasSurplus(mode int, rules []theory.Rule, pool []theory.PoolQuestion) bool {
-	if mode != theory.ModeRandom {
+	if mode != theory.ModeRandom || len(rules) == 0 {
 		return false
 	}
+	totalPick := 0
+	anyRuleHasExtra := false
+	matchedUnion := make(map[uuid.UUID]struct{})
 	for _, rule := range rules {
-		if rule.Candidates(pool) > rule.PickCount {
-			return true
+		totalPick += rule.PickCount
+		cnt := 0
+		for _, q := range pool {
+			if rule.Match(q) {
+				cnt++
+				matchedUnion[q.ID] = struct{}{}
+			}
+		}
+		if cnt > rule.PickCount {
+			anyRuleHasExtra = true
 		}
 	}
-	return false
+	return anyRuleHasExtra && len(matchedUnion) > totalPick
 }
 
 // newTheoryRand 使用加密随机源生成独立随机数生成器，避免高并发下同纳秒撞种子。

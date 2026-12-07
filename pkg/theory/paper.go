@@ -169,7 +169,12 @@ func ValidatePaper(p Paper) error {
 }
 
 func formatCents(v int64) string {
-	text := fmt.Sprintf("%d.%02d", v/100, v%100)
+	sign := ""
+	if v < 0 {
+		sign = "-"
+		v = -v
+	}
+	text := fmt.Sprintf("%s%d.%02d", sign, v/100, v%100)
 	text = strings.TrimRight(text, "0")
 	return strings.TrimSuffix(text, ".")
 }

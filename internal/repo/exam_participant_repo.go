@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -45,13 +46,13 @@ func (r *ExamParticipantRepo) List(ctx context.Context, filter ExamParticipantLi
 	q := r.DB(ctx).Model(&model.ExamParticipant{}).Where("exam_id = ?", filter.ExamID)
 
 	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
-		like := "%" + strings.ToLower(dept) + "%"
-		q = q.Where("LOWER(dept_name) LIKE ?", like)
+		like := LikePattern(dept)
+		q = q.Where("LOWER(dept_name) LIKE ? ESCAPE '!'", like)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
+		like := LikePattern(kw)
 		q = q.Where(
-			"LOWER(user_name) LIKE ? OR LOWER(identity_no) LIKE ? OR LOWER(user_code) LIKE ? OR LOWER(dept_name) LIKE ?",
+			"LOWER(user_name) LIKE ? ESCAPE '!' OR LOWER(identity_no) LIKE ? ESCAPE '!' OR LOWER(user_code) LIKE ? ESCAPE '!' OR LOWER(dept_name) LIKE ? ESCAPE '!'",
 			like, like, like, like,
 		)
 	}
@@ -156,6 +157,55 @@ func (r *ExamParticipantRepo) CreateInBatches(ctx context.Context, items []model
 	return r.DB(ctx).CreateInBatches(items, batchSize).Error
 }
 
+// LockParticipantsByIDs 在事务内按 participant_id 升序锁定指定考核场次的考生名单记录。
+func (r *ExamParticipantRepo) LockParticipantsByIDs(ctx context.Context, examID string, participantIDs []string) ([]model.ExamParticipant, error) {
+	list := make([]model.ExamParticipant, 0)
+	if len(participantIDs) == 0 {
+		return list, nil
+	}
+	if err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("exam_id = ? AND participant_id IN ?", examID, participantIDs).
+		Order("participant_id ASC").
+		Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// LockAttemptsByParticipants 在事务内按 attempt_id 升序锁定指定考生在本场考核中的全部答卷行（含进行中/已交卷/已作废）。
+func (r *ExamParticipantRepo) LockAttemptsByParticipants(ctx context.Context, examID string, participantIDs []string) ([]model.Attempt, error) {
+	list := make([]model.Attempt, 0)
+	if len(participantIDs) == 0 {
+		return list, nil
+	}
+	if err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("exam_id = ? AND participant_id IN ?", examID, participantIDs).
+		Order("attempt_id ASC").
+		Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// DeleteLockedRunningAttempts 清理已锁定的进行中答卷及其题目明细（附带 status=1 条件做二次保护），返回实际清理份数。
+func (r *ExamParticipantRepo) DeleteLockedRunningAttempts(ctx context.Context, runningAttemptIDs []string) (int, error) {
+	if len(runningAttemptIDs) == 0 {
+		return 0, nil
+	}
+	if err := r.DB(ctx).Where("attempt_id IN ?", runningAttemptIDs).Delete(&model.AttemptQuestion{}).Error; err != nil {
+		return 0, err
+	}
+	res := r.DB(ctx).
+		Where("attempt_id IN ? AND status = ?", runningAttemptIDs, model.AttemptStatusRunning).
+		Delete(&model.Attempt{})
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	return int(res.RowsAffected), nil
+}
+
 // DeleteByIDs 批量删除指定考核场次的考生名单记录。
 func (r *ExamParticipantRepo) DeleteByIDs(ctx context.Context, examID string, participantIDs []string) error {
 	if len(participantIDs) == 0 {
@@ -257,23 +307,31 @@ func (r *ExamParticipantRepo) findByExamAndPrincipal(ctx context.Context, examID
 	if userID == "" && upperID == "" {
 		return nil, gorm.ErrRecordNotFound
 	}
-	q := r.DB(ctx).Model(&model.ExamParticipant{}).Where("exam_id = ?", examID)
-	if forUpdate {
-		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	queryOne := func(cond string, arg string) (*model.ExamParticipant, error) {
+		q := r.DB(ctx).Model(&model.ExamParticipant{}).Where("exam_id = ? AND "+cond, examID, arg)
+		if forUpdate {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+		}
+		var p model.ExamParticipant
+		if err := q.Order("create_at ASC, participant_id ASC").First(&p).Error; err != nil {
+			return nil, err
+		}
+		return &p, nil
 	}
-	switch {
-	case userID != "" && upperID != "":
-		q = q.Where("(user_id = ? OR identity_no = ?)", userID, upperID)
-	case userID != "":
-		q = q.Where("user_id = ?", userID)
-	default:
-		q = q.Where("identity_no = ?", upperID)
+
+	if userID != "" {
+		p, err := queryOne("user_id = ?", userID)
+		if err == nil {
+			return p, nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
 	}
-	var p model.ExamParticipant
-	if err := q.Order("create_at ASC, participant_id ASC").First(&p).Error; err != nil {
-		return nil, err
+	if upperID != "" {
+		return queryOne("identity_no = ?", upperID)
 	}
-	return &p, nil
+	return nil, gorm.ErrRecordNotFound
 }
 
 // CreateOne 新增单条参试记录（用于 open 准入模式扫码自动补录）。
@@ -317,7 +375,7 @@ func (r *ExamParticipantRepo) ListByPrincipal(ctx context.Context, userID, ident
 	default:
 		q = q.Where("identity_no = ?", upperID)
 	}
-	if err := q.Order("create_at DESC, participant_id ASC").Find(&list).Error; err != nil {
+	if err := q.Order("create_at ASC, participant_id ASC").Find(&list).Error; err != nil {
 		return nil, err
 	}
 	return list, nil

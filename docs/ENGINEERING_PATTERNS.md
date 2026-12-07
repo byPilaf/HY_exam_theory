@@ -1,8 +1,8 @@
 # `exam-theory` 核心工程设计与算法实战教程
 
-> 本文档提炼自 `exam-theory` 项目中的真实生产代码，旨在用**通俗类比 + 反面踩坑 + 源码逐行拆解 + 可复用模板**的方式，系统讲解项目中 15 个最值得沉淀和复用的工程/算法模式。
+> 本文档提炼自 `exam-theory` 项目中的真实生产代码，旨在用**通俗类比 + 反面踩坑 + 源码逐行拆解 + 可复用模板**的方式，系统讲解项目中 17 个最值得沉淀和复用的工程/算法模式。
 >
-> 无论是阅读本项目代码，还是在未来的 Go 后端项目中遇到「随机抽题/资源分配、小数精度、数据库事务、并发防死锁、超时补偿、定时任务防打架、批量回写、历史快照、延迟绑定、跨库升级、文件去重安全、树形防成环、跨库随机洗牌、防泄题视图裁剪、解耦架构」等问题，都可以直接对照本文落地。
+> 无论是阅读本项目代码，还是在未来的 Go 后端项目中遇到「随机抽题/资源分配、小数精度、数据库事务、并发防死锁、超时补偿、定时任务防打架、批量回写、历史快照、延迟绑定、跨库升级、文件去重安全、树形防成环、跨库随机洗牌、防泄题视图裁剪、JWT 实时吊销、高并发锁降级与后台协程防毒丸、解耦架构」等问题，都可以直接对照本文落地。
 
 ---
 
@@ -23,7 +23,9 @@
 13. [第 13 章：跨库随机抽样与防撞种子随机源](#第-13-章跨库随机抽样与防撞种子随机源)
 14. [第 14 章：无递归 SQL 的邻接表树形管理 —— 防成环与 BFS 子树收敛](#第-14-章无递归-sql-的邻接表树形管理--防成环与-bfs-子树收敛)
 15. [第 15 章：按状态分级的防泄题视图裁剪 —— 单源 DTO 协议隔离](#第-15-章按状态分级的防泄题视图裁剪--单源-dto-协议隔离)
-16. [第 16 章：新项目落地速查清单](#第-16-章新项目落地速查清单)
+16. [第 16 章：JWT 令牌版本实时吊销与生产安全防线](#第-16-章jwt-令牌版本实时吊销与生产安全防线)
+17. [第 17 章：高并发锁降级与后台协程游标防毒丸排空](#第-17-章高并发锁降级与后台协程游标防毒丸排空)
+18. [第 18 章：新项目落地速查清单](#第-18-章新项目落地速查清单)
 
 ---
 
@@ -201,20 +203,29 @@ fmt.Println(1.1 + 2.2 == 3.3)          // false! 实际是 3.3000000000000003
 // 1. 转为最小整数单位“百分之一分”（扩大 100 倍并四舍五入）
 func Cents(v float64) int64 { return int64(math.Round(v * 100)) }
 
-// 2. 校验分值合法性：拒绝 NaN/Inf、负数、超大值，以及超过 2 位小数（如 1.234）
+// 2. 校验分值合法性：拒绝 NaN/Inf、0 或极小正数（如 1e-9 四舍五入为 0 分）、超大值，以及超过 2 位小数（如 1.234）
 func ValidScore(v float64) bool {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 9999.99 {
 		return false
 	}
-	return math.Abs(v*100-math.Round(v*100)) < 1e-6
+	cents := Cents(v)
+	if cents < 1 || cents > 999999 {
+		return false
+	}
+	return math.Abs(v*100-float64(cents)) < 1e-6
 }
 
 // 3. 入库前规范化为精确两位小数
 func Round2(v float64) float64 { return float64(Cents(v)) / 100 }
 
-// 4. 对外展示时去掉多余的小数零：8500 -> "85"，9250 -> "92.5"
+// 4. 对外展示时去掉多余的小数零（兼容负数）：8500 -> "85"，-150 -> "-1.5"
 func formatCents(v int64) string {
-	text := fmt.Sprintf("%d.%02d", v/100, v%100)
+	sign := ""
+	if v < 0 {
+		sign = "-"
+		v = -v
+	}
+	text := fmt.Sprintf("%s%d.%02d", sign, v/100, v%100)
 	text = strings.TrimRight(text, "0")
 	return strings.TrimSuffix(text, ".")
 }
@@ -574,9 +585,10 @@ flowchart LR
     S2 --> S3["第 3 层：开考冻结答卷\nattempt_question(题干/选项/答案/配图/分值)"]
 ```
 
-两个值得借鉴的工程细节：
-1. **随机卷“精简冻结”而非全库复制**：题库可能有 5000 道题，但某场考试规则只抽“安全法规”知识点的 100 道候选题。`buildFrozenPaperSnapshot` 只把**至少命中一条规则的候选题目**写入 `FrozenQuestions`，既保证了考试完全脱离源题库独立运行，又避免了 `paper_snapshot` 膨胀。
-2. **历史记录查询完全脱钩主表**：`AttemptRepo.buildRecordQuery` 只联查 `exam_theory_attempt`、`exam_theory_exam`、`exam_theory_exam_participant` 三张自有快照表，**不 `JOIN` `exam_theory_user` 也不 `JOIN` `exam_theory_question`**，保证任意时刻导出历史成绩单 100% 还原当时现场。
+三个值得借鉴的工程细节：
+1. **随机卷“精简冻结”而非全库复制**：题库可能有 5000 道题，但某场考试规则只抽“安全法规”知识点的 100 道候选题。`buildFrozenPaperSnapshot` 只把**至少命中一条规则的候选题目**写入 `exam.paper_snapshot`，既保证了考试完全脱离源题库独立运行，又避免了快照膨胀。
+2. **答卷层“元数据瘦身”防存储放大与导出 OOM**：由于考生的实际题目已写入 `exam_theory_attempt_question`，`StartAttempt` 写入 `attempt.paper_snapshot` 时通过 `buildCompactPaperSnapshot` 剥离 `FrozenQuestions` / `Questions` / `Rules`，仅保留试卷名称、总分、分数线与时长等约 300 字节元数据——避免 1000 名考生重复复制 GB 级题池及万行成绩导出反序列化 OOM。
+3. **历史记录查询完全脱钩主表**：`AttemptRepo.buildRecordQuery` 只联查 `exam_theory_attempt`、`exam_theory_exam`、`exam_theory_exam_participant` 三张自有快照表，**不 `JOIN` `exam_theory_user` 也不 `JOIN` `exam_theory_question`**，保证任意时刻导出历史成绩单 100% 还原当时现场。
 
 ---
 
@@ -649,18 +661,25 @@ func AddColumnIfMissing(gormDB *gorm.DB, tableName, columnName, columnDef string
 ### 12.2 本项目正解：内容寻址复用 + `io.MultiWriter` + 白名单清洗
 
 1. **先算指纹再复用（内容寻址）**：`FileService.Upload` 先对内容计算 `SHA256`，查 `exam_theory_file` 的 `file_hash` 索引；命中则直接返回已有 `FileDTO`，**零磁盘写入、零冗余记录**。
-2. **单次流式双写（`local.go` L53-L58）**：底层 `LocalFileStore.Save` 借助 Go 标准库 `io.MultiWriter`，一次流式拷贝同时完成落盘和哈希计算，且写失败时自动清理半成品文件：
+2. **单次流式双写 + Windows 句柄安全清理（`local.go`）**：底层 `LocalFileStore.Save` 借助 Go 标准库 `io.MultiWriter`，一次流式拷贝同时完成落盘和哈希计算；**必须先 `dst.Close()` 再在出错时 `os.Remove(diskPath)`**（否则在 Windows 下文件句柄未释放会导致删文件静默失败），且写库失败时调用 `FileStore.Delete` 回收孤儿文件：
 ```go
 hasher := sha256.New()
-written, err := io.Copy(io.MultiWriter(dst, hasher), content)
-if err != nil {
+written, copyErr := io.Copy(io.MultiWriter(dst, hasher), content)
+closeErr := dst.Close()
+if copyErr != nil {
 	_ = os.Remove(diskPath)
-	return nil, fmt.Errorf("写入文件失败: %w", err)
+	return nil, fmt.Errorf("写入文件失败: %w", copyErr)
+}
+if closeErr != nil {
+	_ = os.Remove(diskPath)
+	return nil, fmt.Errorf("关闭目标文件失败: %w", closeErr)
 }
 ```
-3. **两道路径穿越防线**：
-   - `originalName = filepath.Base(originalName)` 剥离任何目录前缀，落盘文件名一律改用 `uuid.NewString() + ext`；
-   - `sanitizeFileTip` 仅保留 `[a-zA-Z0-9_-]` 并限制长度 ≤ 64，`LocalFileStore` 侧再兜底拦截 `..` 前缀，双重免疫路径穿越。
+3. **四道上传安全防线（防路径穿越 + 防同源 Stored XSS）**：
+   - **角色 + 内容白名单**：`/api/upload_file` 仅开放 `admin`/`manager`，`FileService.Upload` 强制校验图片后缀白名单（`png/jpg/jpeg/gif/bmp/webp`）并用 `image.DecodeConfig`/魔数核验真实文件内容与扩展名一致，严禁 `.html`/`.svg`/`.js`；
+   - **路径隔离**：`originalName = filepath.Base(originalName)` + `uuid.NewString() + sanitizeExt(ext)`，`LocalFileStore` 侧用 `filepath.Abs` + `filepath.Rel` 严格校验目标路径不得逃逸出 `baseDir`；
+   - **静态响应沙箱头**：`/uploads` 静态托管统一附加 `X-Content-Type-Options: nosniff` 与 `Content-Security-Policy: default-src 'none'; sandbox`；
+   - **请求体硬上限**：在 Handler 读取 `c.FormFile` 前前置 `http.MaxBytesReader`，阻止超大请求溢写临时磁盘。
 
 ---
 
@@ -701,18 +720,26 @@ func newTheoryRand() *mrand.Rand {
 
 ### 14.2 本项目正解：全量轻查 + 内存 BFS（带 `visited` 护栏）+ 祖先链防成环
 
-1. **编辑父部门防成环（`dept_service.go` L215-L226）**：把新指定的 `parentID` 沿着父指针一路向上追溯到根，只要沿途碰到当前正在编辑的 `deptID`，立刻拦截报错“不能将当前部门的下级部门设为上级部门”：
+1. **编辑父部门并发锁 + 防成环（`dept_service.go` `hasDeptCycle`）**：事务内先按 `dept_id ASC` 锁定部门树（`ListAllForUpdate`，杜绝并发把 `A→B` 与 `B→A` 同时改成环），再沿 `parentID` 向上追溯并维护 `visited` 集合（即使历史脏数据成环也能快速终止，绝不死循环）：
 ```go
-cur := parentID
-for cur != "" {
-	if cur == deptID {
-		return NewBizError("不能将当前部门的下级部门设为上级部门")
+func hasDeptCycle(byID map[string]model.Dept, deptID, parentID string) bool {
+	visited := make(map[string]struct{}, len(byID))
+	cur := parentID
+	for cur != "" {
+		if cur == deptID {
+			return true
+		}
+		if _, seen := visited[cur]; seen {
+			return true
+		}
+		visited[cur] = struct{}{}
+		node, ok := byID[cur]
+		if !ok {
+			break
+		}
+		cur = node.ParentID
 	}
-	node, ok := byID[cur]
-	if !ok {
-		break
-	}
-	cur = node.ParentID
+	return false
 }
 ```
 2. **子树 ID 收集（BFS + `visited` 防脏数据死循环）**：筛选某部门及其全部下级人员时，在内存中用队列做 BFS，同时维护 `visited` 集合，即便历史数据异常出现环也能在 $O(N)$ 内安全结束；
@@ -732,7 +759,10 @@ for cur != "" {
 
 无论是正式考试还是理论练习，都复用同一套题目 DTO，但对敏感字段统一标注 `omitempty` 且由服务端按业务状态决定是否填充：
 ```go
-// 正式考试：仅在交卷/作废后或管理端查看时 reveal = true
+// 正式考试：仅已交卷（status=2）或管理端查看时 reveal = true！
+// 注意反面踩坑：绝不能写成 status != Running，否则“已作废（status=3）”答卷会在重考前把整套标准答案泄给考生！
+revealAnswer := attempt.Status == model.AttemptStatusSubmitted
+
 // 理论练习：
 revealAll := p.Status != model.PracticeStatusRunning
 for _, q := range qRows {
@@ -741,11 +771,60 @@ for _, q := range qRows {
 	questions = append(questions, buildPracticeQuestionDTO(q, reveal))
 }
 ```
-当 `reveal == false` 时，`Answer`、`AnswerText`、`Analysis`、`IsCorrect`、`GotScore` 保持零值/`nil`，经 `omitempty` 序列化后**根本不会出现在 HTTP 响应 JSON 中**。既避免了维护“答题中 DTO / 复盘 DTO”两套重复结构体的维护成本，又从协议层彻底封死了抓包泄题。
+当 `reveal == false` 时，`Answer`、`AnswerText`、`Analysis`、`IsCorrect`、`GotScore` 保持零值/`nil`，经 `omitempty` 序列化后**根本不会出现在 HTTP 响应 JSON 中**。既避免了维护“答题中 DTO / 复盘 DTO”两套重复结构体的维护成本，又从协议层彻底封死了抓包泄题与作废重考泄题。
 
 ---
 
-## 第 16 章：新项目落地速查清单
+## 第 16 章：JWT 令牌版本实时吊销与生产安全防线
+
+> 核心源码：`internal/auth/jwt.go`、`cmd/server/main.go`、`internal/repo/user_repo.go`、`internal/api/response.go`
+
+### 16.1 纯无状态 JWT 的三大线上安全坑
+
+1. **停用/删号/降权/改密不生效**：纯无状态 JWT 只看签名和 `exp`，管理员把涉事账号停用或把 `admin` 降级为 `examinee` 后，对方手里的旧 Token 在 24 小时有效期内依然能正常调用所有管理接口；
+2. **弱密钥与算法混淆**：空密钥或默认占位密钥在生产环境未阻断启动，或验签时未收紧至单一算法（如仅允许 `HS256`）；
+3. **生产响应直出底层错误**：把 `dbErr.Error()` 直接塞进 JSON 响应的 `error` 字段，线上会把表名、列名、约束名暴露给攻击者，却没在服务端写结构化日志。
+
+### 16.2 本项目正解：`token_version` 递增 + 可选校验钩子 + 生产脱敏
+
+1. **轻量令牌版本号（`exam_theory_user.token_version`）**：
+   - 登录签发 JWT 时写入当前 `ver: user.TokenVersion`；
+   - 凡涉及安全敏感变更（修改密码、重置密码、停用/启用、软删除、变更角色），在同一写库操作中将 `token_version = token_version + 1`；
+   - 在 `LocalJWTAuth` 中提供解耦的 `SetValidator` 钩子：验签通过后实时核对用户未软删、`status == 1` 且 `user.TokenVersion == cl.TokenVersion`，同时用数据库最新 `Role / Name / DeptName / IdentityNo` 构造 `Principal`（保留无钩子模式供纯单元测试与外部适配器复用）。
+2. **启动期密钥门禁与算法白名单**：
+   - 任意模式下空 `jwt_secret` 直接拒绝启动，生产 `release` 模式下 `< 32` 字节或占位值直接 `Fatal`；
+   - 验签显式指定 `jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()})`。
+3. **日志与脱敏分离**：
+   - API 中间件注入 Zap 日志器与 `hideErrorDetail`（`release` 模式为 `true`）：遇到底层 `err != nil` 先写 Zap 结构化日志，响应体中 `release` 模式将 `Envelope.Error` 置空，兼顾研发期排障与生产期防信息泄露。
+
+---
+
+## 第 17 章：高并发锁降级与后台协程游标防毒丸排空
+
+> 核心源码：`internal/service/theory_attempt_service.go`（`StartAttempt`、`autoSubmitTimeoutAttempts`）、`internal/service/theory_practice_service.go`（`settleExpiredPractices`）、`cmd/server/main.go`
+
+### 17.1 两个真实压测才会爆的坑
+
+1. **整点开考全局单行锁雪崩**：如果 `StartAttempt` 一进来就 `SELECT ... FROM exam_theory_exam WHERE exam_id = ? FOR UPDATE`，并在锁内反序列化几十万字节的冻结快照、跑匈牙利抽题、批量插入 100 道题，那么 500 名考生整点同时点击“开始考试”就会全部排在同一把 `exam` 行锁上串行等待，直接雪崩超时；
+2. **后台定时任务“毒丸卡死”与停机强杀**：
+   - 若超时扫表只写 `ORDER BY deadline_at ASC LIMIT 100` 且忽略单条错误，一旦最老的 100 条里混入持续报错的坏数据，队列将永久卡死，后续正常过期答卷全部饿死；
+   - 裸 `go` 协程无 `defer recover()`，单次意外 panic 直接击穿整个进程；进程收到 `SIGTERM` 时未等协程结束当前判分事务就退出，可能造成半截中断。
+
+### 17.2 本项目正解：锁粒度降级 + 游标排空 + 优雅退场
+
+1. **开考锁降级（从“锁整场”降到“锁个人”）**：
+   - 事务外先读取 `exam`、解析快照、完成抽题与精简元数据构建；
+   - 仅在 `open` 模式首次补录 `participant` 时走极短事务锁 `exam`；
+   - 正式建卷事务只锁**当前考生自己的 `participant` 行与 `attempt` 行**，并复查 `exam` 开放状态与 `paper_id` 未变更。千人整点开考互不阻塞！
+2. **后台协程防毒丸四件套**：
+   - **Panic 兜底**：每次 `runOnce()` 头部加 `defer recover()`，异常转为 `onError` 日志而不崩进程；
+   - **复合游标排空**：按 `(deadline_at, id)` 游标分批查询（`batchSize=100, maxBatches=10`），单条失败通过 `onError` 告警并继续推进游标，绝不卡死队列，同时单轮即可排空千人齐到期积压；
+   - **单轮超时边界**：每轮 `runOnce()` 独立派生 `context.WithTimeout` 防止 DB 抖动永久挂死；
+   - **优雅停机**：`main.go` 用 `sync.WaitGroup` 托管全部后台协程，收到退出信号后先 `srv.Shutdown`，再 `bgCancel()` + 带超时等待 `bgWG.Wait()`，最后关闭 `sqlDB`。
+
+---
+
+## 第 18 章：新项目落地速查清单
 
 以后开新 Go 后端项目，可以直接对照这份清单避坑：
 
@@ -767,5 +846,9 @@ for _, q := range qRows {
 | **文件上传去重与防路径穿越** | `SHA256` 内容寻址复用 + `io.MultiWriter` 流式双写 + 白名单清洗目录 | 重复落盘或直接拼接用户传入路径导致 `../` 穿越 |
 | **跨库随机抽样与高并发随机源** | 确定性 SQL + `crypto/rand` 播种独立 `math/rand` 应用层洗牌 | `ORDER BY RANDOM()/RAND()` 方言分裂或 `UnixNano` 撞种子 |
 | **中小规模树形结构管理** | 内存 BFS（带 `visited`）+ 祖先链防成环 + 改名同事务同步冗余 | 强依赖 `WITH RECURSIVE` 跨库踩坑或遗漏成环校验 |
-| **答题中防前端抓包泄题** | 服务端按状态传 `reveal` 开关 + JSON `omitempty` 协议层裁剪 | 后端全量返回答案与解析，仅靠前端隐藏 |
-| **架构解耦与可测性** | 核心算法抽纯包（零 DB/HTTP）+ 单方法端口接口 | 业务逻辑全写在 Handler 或强绑具体三方库 |
+| **答题中/作废防抓包泄题** | 服务端仅在 `Submitted` 传 `reveal=true` + JSON `omitempty` 裁剪 | 后端全量返回或写成 `status != Running` 导致作废重考泄题 |
+| **JWT 吊销与生产安全** | `token_version` 递增 + 实时校验钩子 + 强密钥启动门禁 + 生产隐藏 `error` | 纯无状态 JWT 停用/改密仍有效，或线上响应直出 SQL 错误 |
+| **高并发开考与后台扫表** | 事务外预抽题只锁个人行；后台协程 `recover()` + 游标分批排空 + `WaitGroup` 退场 | 整场共享单行锁串行超时，或固定 `LIMIT` 被单条毒丸永久卡死 |
+| **跨库模糊查询与 DSN 连接** | 统一 `LIKE ? ESCAPE '!'` 转义 `%`/`_`/`!`；DSN 参数值逐项转义加引号 | 搜 `%`/`_` 匹配全表，或密码含空格/引号连库失败 |
+| **Excel 导入导出健壮性** | 导入限制解压体积与行数 + 分片 `IN` 查重；导出消毒 `= + - @` 防公式注入 | Zip 炸弹/超大 `IN` 打垮服务，或单元格公式注入 |
+| **架构解耦与可测性** | 核心算法抽纯包（零 DB/HTTP）+ 极简端口接口 | 业务逻辑全写在 Handler 或强绑具体三方库 |

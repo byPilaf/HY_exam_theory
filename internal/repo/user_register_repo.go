@@ -160,15 +160,15 @@ func (r *UserRegisterRepo) List(ctx context.Context, filter UserRegisterListFilt
 		q = q.Where("audit_status = ?", *filter.AuditStatus)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
+		like := LikePattern(kw)
 		q = q.Where(
-			"LOWER(name) LIKE ? OR LOWER(account) LIKE ? OR LOWER(identity_no) LIKE ? OR LOWER(dept_name) LIKE ?",
+			"LOWER(name) LIKE ? ESCAPE '!' OR LOWER(account) LIKE ? ESCAPE '!' OR LOWER(identity_no) LIKE ? ESCAPE '!' OR LOWER(dept_name) LIKE ? ESCAPE '!'",
 			like, like, like, like,
 		)
 	}
 	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
-		like := "%" + strings.ToLower(dept) + "%"
-		q = q.Where("LOWER(dept_name) LIKE ?", like)
+		like := LikePattern(dept)
+		q = q.Where("LOWER(dept_name) LIKE ? ESCAPE '!'", like)
 	}
 	if role := strings.TrimSpace(filter.Role); role != "" {
 		q = q.Where("role = ?", role)

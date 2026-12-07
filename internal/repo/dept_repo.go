@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // DeptRepo 部门/单位树数据访问层（操作 exam_theory_dept）。
@@ -30,12 +31,37 @@ func (r *DeptRepo) GetByID(ctx context.Context, deptID string) (*model.Dept, err
 	return &dept, nil
 }
 
+// GetByIDForUpdate 在事务内锁定并查询未软删部门。
+func (r *DeptRepo) GetByIDForUpdate(ctx context.Context, deptID string) (*model.Dept, error) {
+	var dept model.Dept
+	if err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("dept_id = ? AND delete_at IS NULL", deptID).
+		First(&dept).Error; err != nil {
+		return nil, err
+	}
+	return &dept, nil
+}
+
 // ListAll 查询全部未软删部门，按同级排序号升序、创建时间升序排列。
 func (r *DeptRepo) ListAll(ctx context.Context) ([]model.Dept, error) {
 	list := make([]model.Dept, 0)
 	if err := r.DB(ctx).
 		Where("delete_at IS NULL").
 		Order("dept_sort ASC, create_at ASC, dept_id ASC").
+		Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// ListAllForUpdate 在事务内按 dept_id 升序锁定全部未软删部门，防止并发修改父子关系导致成环或死锁。
+func (r *DeptRepo) ListAllForUpdate(ctx context.Context) ([]model.Dept, error) {
+	list := make([]model.Dept, 0)
+	if err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("delete_at IS NULL").
+		Order("dept_id ASC").
 		Find(&list).Error; err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
@@ -14,8 +13,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 )
-
-const maxRegisterPasswordLength = 64 // 自助注册密码最大长度
 
 // UserRegisterService 自助注册与后台注册审批业务服务。
 type UserRegisterService struct {
@@ -163,12 +160,14 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 	if account == "" && identityNo != "" {
 		account = identityNo
 	}
+	if err := validateUserFieldLengths(name, account, identityNo, deptName); err != nil {
+		return nil, err
+	}
 	if role != port.RoleExaminee && role != port.RoleManager {
 		return nil, NewBizError("自助注册仅支持申请考生（examinee）或考务教员（manager）角色")
 	}
-	pwdLen := utf8.RuneCountInString(input.Password)
-	if pwdLen < minPasswordLength || pwdLen > maxRegisterPasswordLength {
-		return nil, NewBizError(fmt.Sprintf("密码长度需为 %d-%d 位", minPasswordLength, maxRegisterPasswordLength))
+	if err := validatePassword("密码", input.Password); err != nil {
+		return nil, err
 	}
 
 	// bcrypt 哈希计算放在事务之外，缩短持锁时间。
@@ -197,6 +196,11 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 			if exists {
 				return NewBizError("该登录账号已注册，请直接登录")
 			}
+			if cross, err := s.users.ExistsByIdentityNo(txCtx, account, ""); err != nil {
+				return WrapBizError("校验账号与证件号冲突失败", err)
+			} else if cross {
+				return NewBizError("该登录账号与系统已有证件号冲突")
+			}
 		}
 		if identityNo != "" {
 			exists, err := s.users.ExistsByIdentityNo(txCtx, identityNo, "")
@@ -205,6 +209,11 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 			}
 			if exists {
 				return NewBizError("该证件号已注册，请直接登录")
+			}
+			if cross, err := s.users.ExistsByAccount(txCtx, identityNo, ""); err != nil {
+				return WrapBizError("校验证件号与账号冲突失败", err)
+			} else if cross {
+				return NewBizError("该证件号与系统已有账号冲突")
 			}
 		}
 
@@ -219,7 +228,11 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 			if item.AuditStatus == model.RegisterStatusPending {
 				return NewBizError("该账号或证件号已提交注册申请，请等待管理员审核")
 			}
-			if item.AuditStatus == model.RegisterStatusRejected && rejectedToReuse == nil {
+			// 仅当账号与证件号完全一致时才复用原驳回申请重提，防止误覆写他人的历史驳回记录。
+			if item.AuditStatus == model.RegisterStatusRejected &&
+				rejectedToReuse == nil &&
+				item.Account == account &&
+				item.IdentityNo == identityNo {
 				rejectedToReuse = item
 			}
 		}
@@ -386,6 +399,22 @@ func (s *UserRegisterService) Approve(ctx context.Context, operator port.Princip
 			}
 		}
 
+		// 审批建号前复核申请所属部门是否仍存在并同步最新部门名，避免写入悬空 dept_id。
+		finalDeptID := reg.DeptID
+		finalDeptName := reg.DeptName
+		if finalDeptID != "" && s.depts != nil {
+			dept, err := s.depts.GetByID(txCtx, finalDeptID)
+			if err != nil {
+				if repo.IsNotFound(err) {
+					finalDeptID = ""
+				} else {
+					return WrapBizError("校验申请部门信息失败", err)
+				}
+			} else {
+				finalDeptName = dept.DeptName
+			}
+		}
+
 		user := &model.User{
 			UserID:       uuid.NewString(),
 			Source:       model.UserSourceLocal,
@@ -393,8 +422,8 @@ func (s *UserRegisterService) Approve(ctx context.Context, operator port.Princip
 			Account:      reg.Account,
 			PasswordHash: reg.PasswordHash,
 			Name:         reg.Name,
-			DeptID:       reg.DeptID,
-			DeptName:     reg.DeptName,
+			DeptID:       finalDeptID,
+			DeptName:     finalDeptName,
 			Role:         finalRole,
 			Status:       model.UserStatusActive,
 		}

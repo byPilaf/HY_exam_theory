@@ -23,7 +23,7 @@
 
 - [x] Go 1.20 工程初始化、`conf/dev.yaml`、Viper 配置与 Zap 日志
 - [x] GORM v2 数据库层（PG 14 / OpenGauss 6.0.6 PG 兼容模式 `lib/pq` 适配）+ `TxManager` Context 透传事务
-- [x] 14 张 `exam_theory_*` 表受控建表 DDL 及数据库表/字段 `COMMENT ON` 自动同步
+- [x] 16 张 `exam_theory_*` 表受控建表 DDL、幂等增量补列及数据库表/字段 `COMMENT ON` 自动同步
 - [x] 全部 Model 结构体、双模式核心端口（`Authenticator` / `ResultSink` / `FileStore`）及中文字段/方法注释
 - [x] 迁入 `pkg/theory`（题型规范化、判分、固定/随机抽题、Excel 行解析与单元测试）
 - [x] 独立模式 JWT 认证中间件、默认超管初始化、`/health`、`/api/auth/login`、`/api/auth/me`
@@ -66,7 +66,7 @@
 - [x] **知识点管理**：`POST /api/admin/theory/knowledge/add|edit|del|list`
   - 同题库内名称唯一；被随机卷规则引用时禁止删除；删除时清理试题 `knowledge_id`
 - [x] **试题管理**：`POST /api/admin/theory/question/add|edit|del|list|info`
-  - 复用 `pkg/theory.NormalizeQuestion` 校验；关联题图 `image_path` 展示；被固定卷引用时禁止删除
+  - 复用 `pkg/theory.NormalizeQuestion` 校验；关联题图 `image_path` 展示；被固定卷引用或导致随机卷题量不足时禁止删除
 - [x] **题库 Excel 批量导入**：`POST /api/admin/theory/bank/import`（及模板下载 `GET /api/admin/theory/bank/import/template`）
   - 参考原项目 `logic/theory_import.go`：支持自动建题库或导入已有题库、自动建知识点、提取单元格嵌入图片并去重落盘、任意行报错整份回滚并返回逐行原因
 - [x] **验收标准**：手工录入与 Excel 批量导入 4 种题型均正常，删除引用保护生效。
@@ -97,7 +97,7 @@
   - 已有进行中或已交卷答卷时，禁止更换 `paper_id` 或删除考核
 - [x] **开放开关**：`POST /api/admin/theory/exam/open`（切换 `is_open`）
 - [x] **二维码管理**：
-  - `POST /api/admin/theory/exam/qrcode`（返回扫码直达 URL `/#/exam/join/<entry_code>` 及二维码 PNG Base64，另提供 `GET /api/admin/theory/exam/qrcode/image` 直接返回 PNG 图片）
+  - `POST /api/admin/theory/exam/qrcode`（返回扫码直达 Query 链接 `/exam/join?entry_code=<entry_code>` 及二维码 PNG Base64，另提供 `GET /api/admin/theory/exam/qrcode/image` 直接返回 PNG 图片）
   - `POST /api/admin/theory/exam/refresh_code`（重新生成 `entry_code`，旧二维码立即失效）
 - [x] **考生名单快照**：`POST /api/admin/theory/exam/participant/add|del|list|import`（及模板下载 `GET /api/admin/theory/exam/participant/import/template`）
   - 支持从 `exam_theory_user` 勾选加入、支持手工录入与 Excel 导入名单（自动快照 `identity_no` / `user_name` / `user_code` / `dept_name` 并按证件号自动关联系统账号）
@@ -112,7 +112,7 @@
 
 - [x] **学员端扫码直考与考试列表**：
   - `POST /api/student/theory/meta`
-  - `POST /api/student/theory/exam/resolve`（按 `entry_code` 校验场次状态/时间窗/名单归属；`whitelist` 模式拦截非名单人员，`open` 模式自动补录；返回“待开考 / 进行中 / 已交卷”状态）
+  - `POST /api/student/theory/exam/resolve`（按 `entry_code` 校验场次状态/时间窗/名单归属；`whitelist` 模式拦截非名单人员，`open` 模式只读预览并延迟至开考时自动补录；返回“待开考 / 进行中 / 已交卷”状态）
   - `POST /api/student/theory/list`（返回当前登录人可参加的考核列表与当前答卷状态）
 - [x] **开考、答题与交卷**：
   - `POST /api/student/theory/start`（行锁 `exam` → `participant` → `attempt`，幂等返回进行中答卷或从冻结快照抽题建卷，`CreateInBatches` 写入题目）

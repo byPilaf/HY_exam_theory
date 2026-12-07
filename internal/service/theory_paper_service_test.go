@@ -191,4 +191,55 @@ func TestComputePaperHasSurplusAndDecodeModelRules(t *testing.T) {
 	if computePaperHasSurplus(theory.ModeFixed, rules, poolMore) {
 		t.Fatalf("固定卷不应标记 has_surplus")
 	}
+
+	// 规则候选池重叠但总并集题数等于总抽取数时：人人同卷，必须返回 false（不能误判有余量）
+	k2 := uuid.New()
+	single := theory.TypeSingle
+	overlapRules := []theory.Rule{
+		{QuestionType: &single, PickCount: 2, ScoreEach: 5, Sort: 1},                              // 命中全部 4 题
+		{QuestionType: &single, KnowledgeIDs: []uuid.UUID{k2}, PickCount: 2, ScoreEach: 5, Sort: 2}, // 仅命中 k2 的 2 题
+	}
+	overlapPool := []theory.PoolQuestion{
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k1, DefaultScore: 5},
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k1, DefaultScore: 5},
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k2, DefaultScore: 5},
+		{ID: uuid.New(), Type: theory.TypeSingle, KnowledgeID: &k2, DefaultScore: 5},
+	}
+	if computePaperHasSurplus(theory.ModeRandom, overlapRules, overlapPool) {
+		t.Fatalf("规则重叠且总并集(4题) == 总抽取(4题) 时不存在余量，不应误判 has_surplus=true")
+	}
+}
+
+func TestBuildValidatedPaperInput_RejectsMoreThanTwoDecimalsAndKeepsSort(t *testing.T) {
+	bankID := uuid.NewString()
+	q1 := uuid.NewString()
+	// 超过两位小数（100.123）不得在校验前被静默 Round2 放行
+	if _, err := buildValidatedPaperInput(PaperSaveInput{
+		BankID:     bankID,
+		PaperName:  "小数精度校验卷",
+		TotalScore: 100.123,
+		GradeScale: theory.ScaleTwo,
+		PassScore:  60,
+		PaperMode:  theory.ModeFixed,
+		Questions:  []PaperQuestionInput{{QuestionID: q1, Score: 100.123}},
+	}, false); err == nil {
+		t.Fatalf("超过两位小数的分值应被校验拒绝")
+	}
+
+	// 自定义 Sort > 0 时应保留调用方传入的排序号
+	p, err := buildValidatedPaperInput(PaperSaveInput{
+		BankID:     bankID,
+		PaperName:  "自定义排序卷",
+		TotalScore: 10,
+		GradeScale: theory.ScaleTwo,
+		PassScore:  6,
+		PaperMode:  theory.ModeFixed,
+		Questions:  []PaperQuestionInput{{QuestionID: q1, Score: 10, Sort: 5}},
+	}, false)
+	if err != nil {
+		t.Fatalf("合法试卷校验失败: %v", err)
+	}
+	if len(p.Questions) != 1 || p.Questions[0].Sort != 5 {
+		t.Fatalf("期望保留自定义 Sort=5，实际 %+v", p.Questions)
+	}
 }

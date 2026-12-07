@@ -214,6 +214,7 @@ func (h *TheoryExamHandler) ParticipantDel(c *gin.Context) {
 
 // ParticipantImport 通过上传 Excel 文件批量导入本场考核考生名单。
 func (h *TheoryExamHandler) ParticipantImport(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxExcelImportBytes+(1<<20))
 	examID := strings.TrimSpace(c.PostForm("exam_id"))
 	if examID == "" {
 		examID = strings.TrimSpace(c.Query("exam_id"))
@@ -224,7 +225,7 @@ func (h *TheoryExamHandler) ParticipantImport(c *gin.Context) {
 	}
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		Fail(c, "请上传 Excel 文件（字段名 file）", err)
+		Fail(c, "请上传 Excel 文件（字段名 file），大小不超过 20MB", err)
 		return
 	}
 	if fileHeader.Size > maxExcelImportBytes {

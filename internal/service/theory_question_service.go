@@ -354,11 +354,74 @@ func (s *TheoryBankService) DeleteQuestions(ctx context.Context, in QuestionDele
 		if len(paperNames) > 0 {
 			return NewBizError(fmt.Sprintf("试题已被固定试卷%s选用，请先从试卷中移除", formatQuotedNames(paperNames)))
 		}
+
+		// 校验删除后是否会导致所属题库下已有随机试卷题量不足。
+		delIDSet := make(map[string]struct{}, len(rows))
+		for _, row := range rows {
+			delIDSet[row.QuestionID] = struct{}{}
+		}
+		for _, bID := range bankIDs {
+			if err := s.ensureRandomPapersFeasibleAfterQuestionDelete(ctx, bID, delIDSet); err != nil {
+				return err
+			}
+		}
+
 		if err := s.questions.SoftDeleteByIDs(ctx, ids); err != nil {
 			return WrapBizError("删除试题失败", err)
 		}
 		return nil
 	})
+}
+
+// ensureRandomPapersFeasibleAfterQuestionDelete 校验扣除待删试题后，该题库下所有未软删随机卷是否仍可满足抽题规则。
+func (s *TheoryBankService) ensureRandomPapersFeasibleAfterQuestionDelete(ctx context.Context, bankID string, delIDSet map[string]struct{}) error {
+	randomPapers, err := s.questions.ListRandomPapersWithRulesByBank(ctx, bankID)
+	if err != nil {
+		return WrapBizError("校验随机试卷规则引用失败", err)
+	}
+	if len(randomPapers) == 0 {
+		return nil
+	}
+	poolRows, err := s.questions.ListPoolRowsByBank(ctx, bankID)
+	if err != nil {
+		return WrapBizError("加载题库题池失败", err)
+	}
+	remaining := make([]theory.PoolQuestion, 0, len(poolRows))
+	for _, row := range poolRows {
+		if _, removed := delIDSet[row.QuestionID]; removed {
+			continue
+		}
+		qid, err := uuid.Parse(row.QuestionID)
+		if err != nil {
+			continue
+		}
+		var kid *uuid.UUID
+		if row.KnowledgeID != nil && strings.TrimSpace(*row.KnowledgeID) != "" {
+			if parsed, err := uuid.Parse(*row.KnowledgeID); err == nil {
+				kid = &parsed
+			}
+		}
+		remaining = append(remaining, theory.PoolQuestion{
+			ID:           qid,
+			Type:         int(row.QuestionType),
+			KnowledgeID:  kid,
+			DefaultScore: row.DefaultScore,
+		})
+	}
+	brokenNames := make([]string, 0)
+	for _, rp := range randomPapers {
+		rules, err := decodeModelRules(rp.Rules)
+		if err != nil {
+			return WrapBizError("解析随机试卷抽题规则失败", err)
+		}
+		if _, err := theory.Draw(rules, remaining, nil); err != nil {
+			brokenNames = append(brokenNames, rp.PaperName)
+		}
+	}
+	if len(brokenNames) > 0 {
+		return NewBizError(fmt.Sprintf("删除后会导致随机试卷%s题量不足，请先调整试卷抽题规则", formatQuotedNames(brokenNames)))
+	}
+	return nil
 }
 
 // ---------- 试题 DTO 转换辅助 ----------

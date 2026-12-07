@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // UserRepo 人员数据访问层（操作 exam_theory_user）。
@@ -32,6 +33,33 @@ func (r *UserRepo) GetByID(ctx context.Context, userID string) (*model.User, err
 		return nil, err
 	}
 	return &user, nil
+}
+
+// GetByIDForUpdate 在事务内锁定并查询未软删用户。
+func (r *UserRepo) GetByIDForUpdate(ctx context.Context, userID string) (*model.User, error) {
+	var user model.User
+	err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ? AND delete_at IS NULL", userID).
+		First(&user).Error
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+// ListAdminsForUpdate 在事务内按主键升序锁定全部未软删管理员行，用于防并发破坏“至少保留一名启用管理员”保护。
+func (r *UserRepo) ListAdminsForUpdate(ctx context.Context) ([]model.User, error) {
+	list := make([]model.User, 0)
+	err := r.DB(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("delete_at IS NULL AND role = ?", port.RoleAdmin).
+		Order("user_id ASC").
+		Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
 }
 
 // ListByIDs 批量按主键查询未软删人员列表。
@@ -67,13 +95,27 @@ func (r *UserRepo) ListByIdentityNos(ctx context.Context, identityNos []string) 
 	return list, nil
 }
 
-// FindForLogin 按账号或证件号（统一按大写匹配）查询未软删用户。
+// FindForLogin 按账号或证件号（优先精确匹配账号，其次按大写匹配证件号）查询未软删用户。
 func (r *UserRepo) FindForLogin(ctx context.Context, accountOrIdentity string) (*model.User, error) {
 	key := strings.TrimSpace(accountOrIdentity)
-	upper := strings.ToUpper(key)
+	if key == "" {
+		return nil, gorm.ErrRecordNotFound
+	}
 	var user model.User
 	err := r.DB(ctx).
-		Where("delete_at IS NULL AND (account = ? OR identity_no = ?)", key, upper).
+		Where("delete_at IS NULL AND account <> '' AND account = ?", key).
+		Order("user_id ASC").
+		First(&user).Error
+	if err == nil {
+		return &user, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	upper := strings.ToUpper(key)
+	err = r.DB(ctx).
+		Where("delete_at IS NULL AND identity_no <> '' AND identity_no = ?", upper).
+		Order("user_id ASC").
 		First(&user).Error
 	if err != nil {
 		return nil, err
@@ -97,9 +139,9 @@ func (r *UserRepo) List(ctx context.Context, filter UserListFilter) (*PageResult
 	q := r.DB(ctx).Model(&model.User{}).Where("delete_at IS NULL")
 
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
+		like := LikePattern(kw)
 		q = q.Where(
-			"LOWER(name) LIKE ? OR LOWER(account) LIKE ? OR LOWER(identity_no) LIKE ? OR LOWER(dept_name) LIKE ?",
+			"LOWER(name) LIKE ? ESCAPE '!' OR LOWER(account) LIKE ? ESCAPE '!' OR LOWER(identity_no) LIKE ? ESCAPE '!' OR LOWER(dept_name) LIKE ? ESCAPE '!'",
 			like, like, like, like,
 		)
 	}
@@ -107,8 +149,8 @@ func (r *UserRepo) List(ctx context.Context, filter UserListFilter) (*PageResult
 		q = q.Where("dept_id IN ?", filter.DeptIDs)
 	}
 	if dept := strings.TrimSpace(filter.DeptName); dept != "" {
-		like := "%" + strings.ToLower(dept) + "%"
-		q = q.Where("LOWER(dept_name) LIKE ?", like)
+		like := LikePattern(dept)
+		q = q.Where("LOWER(dept_name) LIKE ? ESCAPE '!'", like)
 	}
 	if role := strings.TrimSpace(filter.Role); role != "" {
 		q = q.Where("role = ?", role)
@@ -170,25 +212,27 @@ func (r *UserRepo) ExistsByIdentityNo(ctx context.Context, identityNo, excludeUs
 	return count > 0, nil
 }
 
-// FindExistingAccounts 批量查询未软删人员中已存在的登录账号集合。
+// FindExistingAccounts 批量查询未软删人员中已存在的登录账号集合（按 500 条分片避免超长 IN）。
 func (r *UserRepo) FindExistingAccounts(ctx context.Context, accounts []string) (map[string]struct{}, error) {
 	result := make(map[string]struct{})
 	if len(accounts) == 0 {
 		return result, nil
 	}
-	var existed []string
-	if err := r.DB(ctx).Model(&model.User{}).
-		Where("delete_at IS NULL AND account IN ?", accounts).
-		Pluck("account", &existed).Error; err != nil {
-		return nil, err
-	}
-	for _, acc := range existed {
-		result[acc] = struct{}{}
+	for _, chunk := range ChunkStrings(accounts, 500) {
+		var existed []string
+		if err := r.DB(ctx).Model(&model.User{}).
+			Where("delete_at IS NULL AND account IN ?", chunk).
+			Pluck("account", &existed).Error; err != nil {
+			return nil, err
+		}
+		for _, acc := range existed {
+			result[acc] = struct{}{}
+		}
 	}
 	return result, nil
 }
 
-// FindExistingIdentityNos 批量查询未软删人员中已存在的证件号集合（返回大写键）。
+// FindExistingIdentityNos 批量查询未软删人员中已存在的证件号集合（返回大写键，按 500 条分片）。
 func (r *UserRepo) FindExistingIdentityNos(ctx context.Context, identityNos []string) (map[string]struct{}, error) {
 	result := make(map[string]struct{})
 	if len(identityNos) == 0 {
@@ -203,14 +247,16 @@ func (r *UserRepo) FindExistingIdentityNos(ctx context.Context, identityNos []st
 	if len(upperList) == 0 {
 		return result, nil
 	}
-	var existed []string
-	if err := r.DB(ctx).Model(&model.User{}).
-		Where("delete_at IS NULL AND identity_no IN ?", upperList).
-		Pluck("identity_no", &existed).Error; err != nil {
-		return nil, err
-	}
-	for _, idNo := range existed {
-		result[strings.ToUpper(strings.TrimSpace(idNo))] = struct{}{}
+	for _, chunk := range ChunkStrings(upperList, 500) {
+		var existed []string
+		if err := r.DB(ctx).Model(&model.User{}).
+			Where("delete_at IS NULL AND identity_no IN ?", chunk).
+			Pluck("identity_no", &existed).Error; err != nil {
+			return nil, err
+		}
+		for _, idNo := range existed {
+			result[strings.ToUpper(strings.TrimSpace(idNo))] = struct{}{}
+		}
 	}
 	return result, nil
 }
@@ -228,13 +274,16 @@ func (r *UserRepo) CountAdmins(ctx context.Context, activeOnly bool) (int64, err
 	return count, nil
 }
 
-// Create 新增人员记录，自动补全 UUID、时间戳并将证件号统一转大写。
+// Create 新增人员记录，自动补全 UUID、初始令牌版本号、时间戳并将证件号统一转大写。
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	now := time.Now()
 	if user.UserID == "" {
 		user.UserID = uuid.NewString()
 	}
 	user.IdentityNo = strings.ToUpper(strings.TrimSpace(user.IdentityNo))
+	if user.TokenVersion <= 0 {
+		user.TokenVersion = 1
+	}
 	if user.CreateAt.IsZero() {
 		user.CreateAt = now
 	}
@@ -242,7 +291,7 @@ func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	return r.DB(ctx).Create(user).Error
 }
 
-// CreateInBatches 批量新增人员记录，自动补全 UUID、时间戳并将证件号统一转大写。
+// CreateInBatches 批量新增人员记录，自动补全 UUID、初始令牌版本号、时间戳并将证件号统一转大写。
 func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batchSize int) error {
 	if len(users) == 0 {
 		return nil
@@ -256,6 +305,9 @@ func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batc
 			users[i].UserID = uuid.NewString()
 		}
 		users[i].IdentityNo = strings.ToUpper(strings.TrimSpace(users[i].IdentityNo))
+		if users[i].TokenVersion <= 0 {
+			users[i].TokenVersion = 1
+		}
 		if users[i].CreateAt.IsZero() {
 			users[i].CreateAt = now
 		}
@@ -266,11 +318,15 @@ func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batc
 
 // UpdateProfile 使用显式 Select 白名单更新人员资料，确保空字符串或 0 值不会被 GORM 忽略。
 func (r *UserRepo) UpdateProfile(ctx context.Context, user *model.User) error {
+	user.IdentityNo = strings.ToUpper(strings.TrimSpace(user.IdentityNo))
+	if user.TokenVersion <= 0 {
+		user.TokenVersion = 1
+	}
 	user.UpdateAt = time.Now()
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", user.UserID).
-		Select("account", "name", "dept_id", "dept_name", "identity_no", "role", "status", "update_at").
+		Select("account", "name", "dept_id", "dept_name", "identity_no", "role", "status", "token_version", "update_at").
 		Updates(user).Error
 }
 
@@ -296,37 +352,40 @@ func (r *UserRepo) UpdateDeptNameByDeptID(ctx context.Context, deptID, deptName 
 		}).Error
 }
 
-// UpdateStatus 局部更新账号启用/停用状态（使用 map 避免 status=0 被忽略）。
+// UpdateStatus 局部更新账号启用/停用状态并递增令牌版本号（使用 map 避免 status=0 被忽略）。
 func (r *UserRepo) UpdateStatus(ctx context.Context, userID string, status int16) error {
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", userID).
 		Updates(map[string]any{
-			"status":    status,
-			"update_at": time.Now(),
+			"status":        status,
+			"token_version": gorm.Expr("token_version + 1"),
+			"update_at":     time.Now(),
 		}).Error
 }
 
-// UpdatePassword 更新指定人员的密码哈希。
+// UpdatePassword 更新指定人员的密码哈希并递增令牌版本号以使旧 JWT 立即失效。
 func (r *UserRepo) UpdatePassword(ctx context.Context, userID, passwordHash string) error {
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", userID).
 		Updates(map[string]any{
 			"password_hash": passwordHash,
+			"token_version": gorm.Expr("token_version + 1"),
 			"update_at":     time.Now(),
 		}).Error
 }
 
-// SoftDelete 软删除指定人员记录。
+// SoftDelete 软删除指定人员记录并递增令牌版本号。
 func (r *UserRepo) SoftDelete(ctx context.Context, userID string) error {
 	now := time.Now()
 	return r.DB(ctx).
 		Model(&model.User{}).
 		Where("user_id = ? AND delete_at IS NULL", userID).
 		Updates(map[string]any{
-			"delete_at": now,
-			"update_at": now,
+			"delete_at":     now,
+			"token_version": gorm.Expr("token_version + 1"),
+			"update_at":     now,
 		}).Error
 }
 

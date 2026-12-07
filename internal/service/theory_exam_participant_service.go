@@ -301,6 +301,7 @@ func (s *TheoryExamService) DeleteParticipants(ctx context.Context, in ExamParti
 	var deletedCount int
 	var cleanedRunning int
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		// 严格遵循固定锁顺序：exam -> participant -> attempt，杜绝与考生交卷并发竞态。
 		if _, err := s.exams.GetByIDForUpdate(txCtx, examID); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return NewBizError("考核场次不存在或已删除")
@@ -308,9 +309,9 @@ func (s *TheoryExamService) DeleteParticipants(ctx context.Context, in ExamParti
 			return WrapBizError("锁定考核场次失败", err)
 		}
 
-		existing, err := s.participants.ListByIDs(txCtx, examID, targetIDs)
+		existing, err := s.participants.LockParticipantsByIDs(txCtx, examID, targetIDs)
 		if err != nil {
-			return WrapBizError("查询待移除考生失败", err)
+			return WrapBizError("锁定待移除考生失败", err)
 		}
 		if len(existing) == 0 {
 			return NewBizError("未找到对应的本场考生记录")
@@ -323,14 +324,29 @@ func (s *TheoryExamService) DeleteParticipants(ctx context.Context, in ExamParti
 			nameByID[p.ParticipantID] = p.UserName
 		}
 
-		submittedCounts, err := s.participants.CountSubmittedAttemptsByParticipants(txCtx, examID, foundIDs)
+		lockedAttempts, err := s.participants.LockAttemptsByParticipants(txCtx, examID, foundIDs)
 		if err != nil {
-			return WrapBizError("校验考生交卷状态失败", err)
+			return WrapBizError("锁定考生答卷状态失败", err)
 		}
-		if len(submittedCounts) > 0 {
-			blockedNames := make([]string, 0, len(submittedCounts))
+
+		submittedSet := make(map[string]struct{})
+		voidedSet := make(map[string]struct{})
+		runningIDs := make([]string, 0)
+		for _, a := range lockedAttempts {
+			switch a.Status {
+			case model.AttemptStatusSubmitted:
+				submittedSet[a.ParticipantID] = struct{}{}
+			case model.AttemptStatusVoided:
+				voidedSet[a.ParticipantID] = struct{}{}
+			case model.AttemptStatusRunning:
+				runningIDs = append(runningIDs, a.AttemptID)
+			}
+		}
+
+		if len(submittedSet) > 0 {
+			blockedNames := make([]string, 0, len(submittedSet))
 			for _, pid := range foundIDs {
-				if submittedCounts[pid] > 0 {
+				if _, ok := submittedSet[pid]; ok {
 					name := nameByID[pid]
 					if name == "" {
 						name = pid
@@ -340,8 +356,21 @@ func (s *TheoryExamService) DeleteParticipants(ctx context.Context, in ExamParti
 			}
 			return NewBizError(fmt.Sprintf("以下考生已交卷，禁止移除：%s（如需移除请先作废其答卷）", strings.Join(blockedNames, "、")))
 		}
+		if len(voidedSet) > 0 {
+			blockedNames := make([]string, 0, len(voidedSet))
+			for _, pid := range foundIDs {
+				if _, ok := voidedSet[pid]; ok {
+					name := nameByID[pid]
+					if name == "" {
+						name = pid
+					}
+					blockedNames = append(blockedNames, name)
+				}
+			}
+			return NewBizError(fmt.Sprintf("以下考生存在历史作废答卷，为保留成绩审计快照禁止移除：%s", strings.Join(blockedNames, "、")))
+		}
 
-		cleanedRunning, err = s.participants.DeleteRunningAttemptsByParticipants(txCtx, examID, foundIDs)
+		cleanedRunning, err = s.participants.DeleteLockedRunningAttempts(txCtx, runningIDs)
 		if err != nil {
 			return WrapBizError("清理考生进行中答卷失败", err)
 		}

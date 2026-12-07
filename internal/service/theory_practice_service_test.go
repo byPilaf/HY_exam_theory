@@ -133,7 +133,10 @@ func TestGradePracticeQuestionsAndRevealRules(t *testing.T) {
 	}
 
 	// 1. 判分精度与计数验证（30.5 + 39.5 = 70）
-	patches, totalScore, answeredCount, correctCount := gradePracticeQuestions(rows)
+	patches, totalScore, answeredCount, correctCount, err := gradePracticeQuestions(rows)
+	if err != nil {
+		t.Fatalf("模拟练习判分失败: %v", err)
+	}
 	if len(patches) != 3 {
 		t.Fatalf("应返回 3 条判分补丁，实际 %d", len(patches))
 	}

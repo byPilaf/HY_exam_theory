@@ -120,7 +120,7 @@ exam-theory/
 cp conf/dev.example.yaml conf/dev.yaml
 ```
 
-支持通过环境变量 `EXAM_THEORY_*` 覆盖任意 YAML 配置项（例如 `EXAM_THEORY_DATABASE_PASSWORD=your_password`）。
+支持通过环境变量 `EXAM_THEORY_*` 覆盖任意 YAML 配置项（含未写入 YAML 的字段，例如 `EXAM_THEORY_DATABASE_PASSWORD`、`EXAM_THEORY_AUTH_JWT_SECRET`、`EXAM_THEORY_SERVER_ENABLE_DEBUG_PAGE`）。生产 `release` 模式将强制阻断空密钥或弱密钥（`< 32` 字节 / 默认占位值），并默认关闭 `/debug` 联调页、隐藏接口响应中的底层 `error` 详情。
 
 ### 3.2 启动服务与运行测试
 
@@ -204,22 +204,24 @@ flowchart TD
     J -- "驳回(必填原因)" --> K["置 audit_status=2 并记录驳回原因"]
     J -- "通过(行锁防并发重复创建)" --> L["校验账号/证件号唯一 → 写入正式表 exam_theory_user → 置 audit_status=1"]
 
-    M["用户登录 POST /api/auth/login"] --> N{"查正式表(账号 OR 大写证件号)"}
-    N -- "找到且启用" --> O["校验 bcrypt 密码 → 签发 HS256 JWT"]
-    N -- "找到但停用" --> P["拦截提示: 账号已停用"]
+    M["用户登录 POST /api/auth/login"] --> N{"查正式表(优先账号, 其次大写证件号)"}
+    N -- "找到记录" --> O1{"bcrypt 校验密码"}
+    O1 -- "密码不符" --> T["提示: 账号或密码错误"]
+    O1 -- "密码正确 & 已停用" --> P["拦截提示: 账号已停用"]
+    O1 -- "密码正确 & 启用" --> O["签发含 token_version 的 HS256 JWT"]
     N -- "正式表未找到" --> Q{"查注册申请表且密码匹配?"}
     Q -- "审核中" --> R["提示: 注册申请正在审核中"]
     Q -- "已驳回" --> S["提示: 注册申请已被驳回及具体原因"]
-    Q -- "无记录或密码不符" --> T["提示: 账号或密码错误"]
+    Q -- "无记录或密码不符" --> T
 ```
 
 #### 部门树与人员管理关键规则
 
-- **多级部门树**：编辑父部门时自动做**祖先链防成环校验**（禁止将自身或子孙设为上级）；部门改名时事务内同步更新关联人员与待审注册单的冗余 `dept_name`；存在子部门或归属人员时禁止删除。
-- **人员安全保护**：禁止删除/停用当前登录人自己，禁止删除/停用最后一个启用中的 `admin` 账号。
+- **多级部门树**：编辑父部门时事务内按序锁定部门树并做**祖先链防成环校验（带 `visited` 防死循环保护）**；部门改名时事务内同步更新关联人员的冗余 `dept_name`；存在子部门或归属人员时禁止删除。
+- **人员安全保护**：禁止删除/停用/修改当前登录人自身角色，事务内锁定管理员行防止并发破坏“至少保留一名启用 `admin`”保护；改密、重置密码、停用、删号或变更角色均自增 `token_version`，旧 JWT 立即失效。
 - **人员 Excel 批量导入（事务瘦身）**：
-  1. 事务外全量解析 Excel，收集全部行错误（一次返回所有错误行）；
-  2. 事务外预检账号/证件号冲突 + 按部门全路径或唯一部门名回填 `dept_id` + 完成全部 `bcrypt` 哈希计算（避免在事务内持锁做慢加密）；
+  1. 事务外限制解压体积（防 Zip 炸弹）与单次最大 2000 行，全量解析 Excel 并收集全部行错误（一次返回所有错误行）；
+  2. 事务外分片预检账号/证件号及跨字段冲突 + 按部门全路径或唯一部门名回填 `dept_id` + 完成全部 `bcrypt` 哈希计算（避免在事务内持锁做慢加密）；
   3. 事务内复检冲突 → `CreateInBatches(..., 100)` 毫秒级写入提交。
 
 ---
@@ -255,7 +257,7 @@ flowchart TD
 
 - **删题库**：存在未软删关联试卷时拒绝删除并列出引用试卷名；否则事务内加行锁同步软删题库、知识点与试题。
 - **删知识点**：被未软删随机卷的抽题规则引用时拒绝删除；否则事务内删除知识点并将归属试题重置为未分类（`knowledge_id = NULL`）。
-- **删试题**：按 `bank_id` 字典序升序加行锁（防跨题库批量删死锁）；被未软删固定卷明细引用时拒绝删除并列出试卷名。
+- **删试题**：按 `bank_id` 字典序升序加行锁（防跨题库批量删死锁）；被未软删固定卷明细引用，或删除后导致所属题库下已有随机卷无法抽满时，均拒绝删除并列出受影响的试卷名。
 
 ---
 
@@ -330,7 +332,8 @@ flowchart LR
 
 - **双键延迟绑定**：先用 Excel 导入未注册考生名单（`user_id` 为空），待考生后续注册登录并扫码时，系统按 `user_id = ? OR identity_no = ?` 精准命中并**自动补绑 `user_id`**。
 - **移除考生保护**：
-  - 事务内锁定考核场次，校验待移除考生是否有**已交卷答卷（`status=2`）**：存在则拦截并列出姓名（如需移除须先作废答卷）；
+  - 事务内严格按 `exam → participant → attempt` 固定顺序加行锁，杜绝与考生并发交卷的竞态；
+  - 若待移除考生存在**已交卷答卷（`status=2`）**或**历史作废答卷（`status=3`）**则拦截移除，防止破坏历史成绩单与审计快照；
   - 若仅有**进行中答卷（`status=1`）**：联动清理其进行中答卷及题目明细后再移除名单记录。
 
 ---
@@ -350,9 +353,9 @@ flowchart TD
     F -- "不存在或已刷新失效" --> G["提示：考核不存在或二维码已失效"]
     F -- "存在" --> H{"按 user_id 或 identity_no 查名单"}
     H -- "不在名单 & whitelist 模式" --> I["拦截提示：您不在本场考核名单中"]
-    H -- "不在名单 & open 模式" --> J["事务锁 exam 自动写入 participant 快照"]
+    H -- "不在名单 & open 模式" --> J["只读返回场次状态预览(不写库, 点击开考时再自动补录)"]
     H -- "在名单(若 user_id 为空则自动补绑)" --> K{"查有效答卷 status=1/2"}
-    J --> K
+    J --> O
     K -- "有进行中答卷(status=1)" --> L{"已过 deadline_at?"}
     L -- "是" --> M["当场触发超时自动结算 → 返回 submitted 与成绩"]
     L -- "否" --> N["返回 running + 剩余倒计时 → 恢复答题"]
@@ -373,15 +376,15 @@ sequenceDiagram
 
     Note over U,DB: 1. 幂等开考 POST /api/student/theory/start
     U->>S: StartAttempt(exam_id)
-    S->>DB: BEGIN → 固定锁顺序 exam → participant → attempt
+    S->>S: 事务外解析冻结快照并预抽题 + 构造精简元数据快照
+    S->>DB: BEGIN → 仅锁个人 participant → attempt（消除整场 exam 全局锁瓶颈）
     alt 已有进行中答卷
         DB-->>S: 直接返回原 attempt_id（断网重连幂等恢复）
     else 首次开考或作废后重考
-        S->>S: 从 exam.paper_snapshot 抽题 + 计算 deadline_at = min(now+时长, exam.end_at)
-        S->>DB: 插入 attempt(status=1) + CreateInBatches 写入题目快照
+        S->>DB: 插入 attempt(status=1, 精简快照) + CreateInBatches 写入题目快照
     end
     DB-->>S: COMMIT
-    S-->>U: 返回答卷与倒计时（进行中严禁下发标准答案、解析与判分）
+    S-->>U: 返回答卷与倒计时（进行中与已作废均严禁下发标准答案、解析与判分）
 
     Note over U,DB: 2. 单题保存作答 POST /api/student/theory/answer
     U->>S: SaveAnswer(attempt_id, attempt_question_id, user_answer)
@@ -446,9 +449,9 @@ flowchart TD
 - **统一响应信封**（HTTP 状态码统一 `200`）：
 
   ```json
-  { "code": 1, "message": "操作成功", "error": "", "data": {} }
+  { "code": 1, "message": "操作成功", "data": {} }
   ```
-  - `code = 1`：业务成功；`code = -1`：业务/参数校验失败；`code = -2`：未登录或 Token 失效。
+  - `code = 1`：业务成功；`code = -1`：业务/参数校验失败（非 `release` 模式附带 `error` 调试详情，生产 `release` 模式隐藏底层 `error` 并写入 Zap 日志）；`code = -2`：未登录或 Token 失效。
 - **鉴权方式**：支持 `Authorization: Bearer <token>`、`Header: token`、以及 `Query: token`（推荐用于浏览器直接下载模板/成绩单/二维码图片）。
 - **时间与分页**：时间字段统一 `YYYY-MM-DD HH:mm:ss`；分页入参 `{page, page_size}`，出参 `{list, total, page, page_size}`。
 
@@ -461,7 +464,7 @@ flowchart TD
 |                  | `POST /api/auth/register`                                                    | 公开              | 自助注册提交（支持驳回后覆盖重提）                       |
 |                  | `POST /api/auth/dept/tree`                                                   | 公开              | 获取公开部门树（供注册页选择）                           |
 |                  | `GET /api/auth/me`、`POST /api/auth/password`                                | 已登录            | 获取当前身份 / 修改本人密码                              |
-| **通用文件**     | `POST /api/upload_file`                                                      | 已登录            | 题图等附件上传（SHA256 自动去重）                        |
+| **通用文件**     | `POST /api/upload_file`                                                      | `admin`/`manager` | 题图图片上传（白名单 + 真实图片头校验 + SHA256 去重）    |
 | **部门管理**     | `POST /api/admin/dept/{tree,add,edit,del}`                                   | `admin`/`manager` | 多级部门树查询与维护                                     |
 | **人员管理**     | `POST /api/admin/user/{add,edit,del,list,info,status,reset_password,import}` | `admin`/`manager` | 人员 CRUD、启停、重置密码、Excel 导入                    |
 |                  | `GET /api/admin/user/import/template`                                        | `admin`/`manager` | 动态下载人员导入模板（附带当前部门树）                   |

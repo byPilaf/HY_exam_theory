@@ -33,12 +33,17 @@ type ServerConfig struct {
 	EnableDebugPage *bool  `mapstructure:"enable_debug_page"` // 是否开启 /debug 联调原型页（未配置时 release 模式默认关闭，其余模式开启）
 }
 
+// IsReleaseMode 判断 Gin 是否运行在生产 release 模式（忽略大小写与首尾空白）。
+func (s ServerConfig) IsReleaseMode() bool {
+	return strings.EqualFold(strings.TrimSpace(s.GinMode), "release")
+}
+
 // DebugPageEnabled 判断是否启用 /debug 联调原型页（显式配置优先，否则在非 release 模式下默认开启）。
 func (s ServerConfig) DebugPageEnabled() bool {
 	if s.EnableDebugPage != nil {
 		return *s.EnableDebugPage
 	}
-	return strings.ToLower(strings.TrimSpace(s.GinMode)) != "release"
+	return !s.IsReleaseMode()
 }
 
 // DatabaseConfig 数据库连接与连接池配置。
@@ -66,10 +71,15 @@ type AuthConfig struct {
 	InitAdminName     string `mapstructure:"init_admin_name"`     // 首次启动初始化管理员姓名
 }
 
-// IsWeakJWTSecret 判断当前 JWT 密钥是否为空、过短（< 16 字节）或仍为示例模板占位值。
+// IsEmptyJWTSecret 判断当前 JWT 密钥是否为空。
+func (a AuthConfig) IsEmptyJWTSecret() bool {
+	return strings.TrimSpace(a.JWTSecret) == ""
+}
+
+// IsWeakJWTSecret 判断当前 JWT 密钥是否为空、过短（< 32 字节）或仍为示例模板占位值。
 func (a AuthConfig) IsWeakJWTSecret() bool {
 	secret := strings.TrimSpace(a.JWTSecret)
-	return len(secret) < 16 || secret == "change-me-in-production-exam-theory-secret"
+	return len(secret) < 32 || secret == "change-me-in-production-exam-theory-secret"
 }
 
 // FileConfig 本地文件上传目录与对外访问前缀配置。
@@ -102,6 +112,7 @@ func LoadByName(name string) (*Config, error) {
 
 	v.SetEnvPrefix("EXAM_THEORY")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	bindAllEnvKeys(v)
 	v.AutomaticEnv()
 
 	if err := v.ReadInConfig(); err != nil {
@@ -114,6 +125,43 @@ func LoadByName(name string) (*Config, error) {
 	}
 	cfg.applyDefaults()
 	return &cfg, nil
+}
+
+// bindAllEnvKeys 显式绑定全部叶子配置键到环境变量，避免 Viper 在 YAML 未声明某键时忽略 EXAM_THEORY_* 覆盖。
+func bindAllEnvKeys(v *viper.Viper) {
+	keys := []string{
+		"mode",
+		"server.port",
+		"server.gin_mode",
+		"server.read_timeout_sec",
+		"server.write_timeout_sec",
+		"server.public_base_url",
+		"server.enable_debug_page",
+		"database.driver",
+		"database.host",
+		"database.port",
+		"database.user",
+		"database.password",
+		"database.dbname",
+		"database.sslmode",
+		"database.timezone",
+		"database.max_open_conns",
+		"database.max_idle_conns",
+		"database.conn_max_lifetime_min",
+		"database.log_level",
+		"auth.jwt_secret",
+		"auth.jwt_expire_hours",
+		"auth.init_admin_account",
+		"auth.init_admin_password",
+		"auth.init_admin_name",
+		"file.storage_dir",
+		"file.public_prefix",
+		"log.level",
+		"log.development",
+	}
+	for _, k := range keys {
+		_ = v.BindEnv(k)
+	}
 }
 
 // applyDefaults 为未显式填写的配置项填充安全默认值。

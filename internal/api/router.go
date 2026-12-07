@@ -1,7 +1,10 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"runtime/debug"
+	"strings"
 	"time"
 
 	"exam-theory/internal/auth"
@@ -12,12 +15,14 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	"go.uber.org/zap"
 )
 
 // RouterDeps 汇总路由层所需依赖，方便未来以 Go 包方式嵌入宿主项目时直接复用。
 type RouterDeps struct {
-	Config              *config.Config               // 全局配置
-	Authenticator       port.Authenticator           // 认证器端口（独立模式/组件模式可替换）
+	Config                *config.Config               // 全局配置
+	Logger                *zap.Logger                  // 结构化日志器（可选，为空时降级为空日志）
+	Authenticator         port.Authenticator           // 认证器端口（独立模式/组件模式可替换）
 	LocalJWT            *auth.LocalJWTAuth           // 独立模式本地 JWT 签发器
 	Users               *repo.UserRepo               // 人员数据访问层
 	UserService         *service.UserService         // 人员业务服务
@@ -31,11 +36,19 @@ type RouterDeps struct {
 	TheoryPracticeService *service.TheoryPracticeService // 学员端理论练习（题库刷题 + 模拟练习）业务服务
 }
 
-// NewEngine 构建并初始化完整的 Gin HTTP 引擎（含 Recovery、CORS、静态目录与业务路由）。
+// NewEngine 构建并初始化完整的 Gin HTTP 引擎（含结构化日志、Recovery、CORS、静态目录与业务路由）。
 func NewEngine(deps RouterDeps) *gin.Engine {
 	gin.SetMode(deps.Config.Server.GinMode)
+	log := deps.Logger
+	if log == nil {
+		log = zap.NewNop()
+	}
+	hideErrorDetail := deps.Config.Server.IsReleaseMode()
+
 	r := gin.New()
-	r.Use(gin.Recovery())
+	r.MaxMultipartMemory = 8 << 20
+	r.Use(requestContextAndLoggerMiddleware(log, hideErrorDetail))
+	r.Use(jsonRecoveryMiddleware(log, hideErrorDetail))
 	r.Use(cors.New(cors.Config{
 		AllowAllOrigins:  true,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
@@ -45,8 +58,13 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 		MaxAge:           12 * time.Hour,
 	}))
 
-	// 静态上传目录（题图等）
-	r.Static(deps.Config.File.PublicPrefix, deps.Config.File.StorageDir)
+	// 静态上传目录（题图等）：附加安全响应头防止浏览器 MIME 嗅探或同源脚本执行。
+	publicPrefix := strings.TrimRight(deps.Config.File.PublicPrefix, "/")
+	if publicPrefix == "" {
+		publicPrefix = "/uploads"
+	}
+	uploadsGroup := r.Group(publicPrefix, staticUploadSecurityHeaders())
+	uploadsGroup.StaticFS("", gin.Dir(deps.Config.File.StorageDir, false))
 
 	// 轻量级接口联调原型页（零构建单文件静态页；release 模式默认关闭，可通过 server.enable_debug_page 显式控制）
 	if deps.Config.Server.DebugPageEnabled() {
@@ -96,7 +114,7 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 		authed.POST("/auth/password", authHandler.ChangePassword)
 	}
 	if deps.FileService != nil {
-		authed.POST("/upload_file", fileHandler.Upload)
+		authed.POST("/upload_file", RequireRoles(port.RoleAdmin, port.RoleManager), fileHandler.Upload)
 	}
 
 	// 管理端路由分组（管理员 / 考务教员）
@@ -217,5 +235,60 @@ func RegisterRoutes(root *gin.RouterGroup, deps RouterDeps) {
 			studentPractice.POST("/finish", studentPracticeHandler.Finish)
 			studentPractice.POST("/list", studentPracticeHandler.List)
 		}
+	}
+}
+
+// requestContextAndLoggerMiddleware 注入请求日志器与错误脱敏标记，并记录结构化访问日志。
+func requestContextAndLoggerMiddleware(log *zap.Logger, hideErrorDetail bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Set(ctxLoggerKey, log)
+		c.Set(ctxHideErrorDetailKey, hideErrorDetail)
+		c.Next()
+
+		latency := time.Since(start)
+		log.Info("http_request",
+			zap.String("method", c.Request.Method),
+			zap.String("path", c.Request.URL.Path),
+			zap.Int("status", c.Writer.Status()),
+			zap.Duration("latency", latency),
+			zap.String("client_ip", c.ClientIP()),
+		)
+	}
+}
+
+// jsonRecoveryMiddleware 捕获未处理 panic，写入 Zap 错误堆栈并返回统一 JSON 错误信封。
+func jsonRecoveryMiddleware(log *zap.Logger, hideErrorDetail bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Error("http_panic_recovered",
+					zap.String("method", c.Request.Method),
+					zap.String("path", c.Request.URL.Path),
+					zap.Any("panic", rec),
+					zap.ByteString("stack", debug.Stack()),
+				)
+				errText := ""
+				if !hideErrorDetail {
+					errText = fmt.Sprint(rec)
+				}
+				c.AbortWithStatusJSON(http.StatusInternalServerError, Envelope{
+					Code:    CodeFail,
+					Message: "服务器内部异常",
+					Error:   errText,
+					Data:    nil,
+				})
+			}
+		}()
+		c.Next()
+	}
+}
+
+// staticUploadSecurityHeaders 为静态上传资源附加防嗅探与隔离沙箱响应头，杜绝同源 XSS 风险。
+func staticUploadSecurityHeaders() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+		c.Next()
 	}
 }

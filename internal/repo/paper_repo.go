@@ -81,8 +81,8 @@ func (r *PaperRepo) List(ctx context.Context, filter PaperListFilter) (*PageResu
 		q = q.Where("grade_scale = ?", filter.GradeScale)
 	}
 	if kw := strings.TrimSpace(filter.Keyword); kw != "" {
-		like := "%" + strings.ToLower(kw) + "%"
-		q = q.Where("LOWER(paper_name) LIKE ? OR LOWER(paper_detail) LIKE ?", like, like)
+		like := LikePattern(kw)
+		q = q.Where("LOWER(paper_name) LIKE ? ESCAPE '!' OR LOWER(paper_detail) LIKE ? ESCAPE '!'", like, like)
 	}
 
 	var total int64

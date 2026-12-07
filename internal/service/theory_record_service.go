@@ -105,14 +105,24 @@ func (s *TheoryAttemptService) CollectExam(ctx context.Context, examID string) (
 	}
 
 	collected := 0
+	var firstErr error
 	for _, attemptID := range runningIDs {
 		_, settled, err := s.settleAttempt(ctx, attemptID, model.SubmitTypeCollect)
 		if err != nil {
-			return nil, err
+			if bizErr, ok := AsBizError(err); ok && bizErr.Message == "答卷不存在" {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
 		}
 		if settled {
 			collected++
 		}
+	}
+	if firstErr != nil && collected == 0 {
+		return nil, firstErr
 	}
 
 	return &ExamCollectResult{
@@ -219,8 +229,12 @@ func (s *TheoryAttemptService) VoidRecord(ctx context.Context, operator port.Pri
 		if voidUser == "" {
 			voidUser = operator.UserID
 		}
-		if err := s.attempts.MarkVoided(txCtx, attempt.AttemptID, reason, voidUser, now); err != nil {
+		affected, err := s.attempts.MarkVoided(txCtx, attempt.AttemptID, reason, voidUser, now)
+		if err != nil {
 			return WrapBizError("作废答卷失败", err)
+		}
+		if affected == 0 {
+			return NewBizError("该答卷已作废，无需重复操作")
 		}
 
 		ev := &port.AttemptResultEvent{
@@ -262,6 +276,7 @@ func (s *TheoryAttemptService) VoidRecord(ctx context.Context, operator port.Pri
 
 // ExportRecordsExcel 按筛选条件导出答卷成绩单 Excel 字节流（返回字节内容与建议文件名）。
 func (s *TheoryAttemptService) ExportRecordsExcel(ctx context.Context, in RecordListInput) ([]byte, string, error) {
+	const maxExportRows = 10000
 	rows, err := s.attempts.ListRecordsAll(ctx, repo.RecordListFilter{
 		ExamID:     in.ExamID,
 		Status:     in.Status,
@@ -269,9 +284,12 @@ func (s *TheoryAttemptService) ExportRecordsExcel(ctx context.Context, in Record
 		LevelCode:  in.LevelCode,
 		DeptName:   in.DeptName,
 		Keyword:    in.Keyword,
-	}, 10000)
+	}, maxExportRows+1)
 	if err != nil {
 		return nil, "", WrapBizError("查询导出答卷记录失败", err)
+	}
+	if len(rows) > maxExportRows {
+		return nil, "", NewBizError(fmt.Sprintf("单次导出最多支持 %d 条记录，请先缩小筛选范围后再导出", maxExportRows))
 	}
 
 	data, err := buildRecordExportExcelBytes(rows)
@@ -282,7 +300,9 @@ func (s *TheoryAttemptService) ExportRecordsExcel(ctx context.Context, in Record
 	fileName := fmt.Sprintf("理论考核成绩单_%s.xlsx", time.Now().Format("20060102_150405"))
 	if strings.TrimSpace(in.ExamID) != "" {
 		if exam, eErr := s.exams.GetByID(ctx, strings.TrimSpace(in.ExamID)); eErr == nil && strings.TrimSpace(exam.Title) != "" {
-			fileName = fmt.Sprintf("%s_成绩单.xlsx", exam.Title)
+			if cleanTitle := sanitizeExportFileName(exam.Title); cleanTitle != "" {
+				fileName = fmt.Sprintf("%s_成绩单.xlsx", cleanTitle)
+			}
 		}
 	}
 	return data, fileName, nil
@@ -327,12 +347,12 @@ func buildRecordExportExcelBytes(rows []repo.AttemptRecordRow) ([]byte, error) {
 		}
 		values := []any{
 			idx + 1,
-			dto.ExamTitle,
-			dto.PaperName,
-			dto.UserName,
-			dto.IdentityNo,
-			dto.UserCode,
-			dto.DeptName,
+			sanitizeExcelFormulaCell(dto.ExamTitle),
+			sanitizeExcelFormulaCell(dto.PaperName),
+			sanitizeExcelFormulaCell(dto.UserName),
+			sanitizeExcelFormulaCell(dto.IdentityNo),
+			sanitizeExcelFormulaCell(dto.UserCode),
+			sanitizeExcelFormulaCell(dto.DeptName),
 			dto.StatusName,
 			dto.SubmitTypeName,
 			scoreText,
@@ -340,7 +360,7 @@ func buildRecordExportExcelBytes(rows []repo.AttemptRecordRow) ([]byte, error) {
 			dto.LevelName,
 			dto.StartAt,
 			dto.SubmitAt,
-			dto.VoidReason,
+			sanitizeExcelFormulaCell(dto.VoidReason),
 		}
 		for c, val := range values {
 			cell, _ := excelize.CoordinatesToCellName(c+1, idx+2)
@@ -397,4 +417,35 @@ func toRecordDTO(row repo.AttemptRecordRow) RecordDTO {
 		VoidUser:       row.VoidUser,
 		VoidAt:         formatOptionalTimePtr(row.VoidAt),
 	}
+}
+
+// sanitizeExcelFormulaCell 防止单元格以公式触发符（= + - @ \t \r）开头引起 Excel/CSV 公式注入。
+func sanitizeExcelFormulaCell(s string) string {
+	if s == "" {
+		return ""
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	default:
+		return s
+	}
+}
+
+// sanitizeExportFileName 清洗导出文件名中的系统非法字符及换行符。
+func sanitizeExportFileName(name string) string {
+	replacer := strings.NewReplacer(
+		"/", "_",
+		"\\", "_",
+		":", "_",
+		"*", "_",
+		"?", "_",
+		"\"", "_",
+		"<", "_",
+		">", "_",
+		"|", "_",
+		"\r", "",
+		"\n", "",
+	)
+	return strings.TrimSpace(replacer.Replace(name))
 }

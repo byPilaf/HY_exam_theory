@@ -326,12 +326,16 @@ func Grade(qtype int, answer Answer, user UserAnswer) bool {
 // Cents 把分值换算为整数“分的百分之一”，避免小数累加误差。
 func Cents(v float64) int64 { return int64(math.Round(v * 100)) }
 
-// ValidScore 分值必须大于 0、不超过 9999.99 且最多两位小数。
+// ValidScore 分值必须大于 0（至少 0.01 分）、不超过 9999.99 且最多两位小数。
 func ValidScore(v float64) bool {
 	if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 || v > 9999.99 {
 		return false
 	}
-	return math.Abs(v*100-math.Round(v*100)) < 1e-6
+	cents := Cents(v)
+	if cents < 1 || cents > 999999 {
+		return false
+	}
+	return math.Abs(v*100-float64(cents)) < 1e-6
 }
 
 // Round2 保留两位小数。

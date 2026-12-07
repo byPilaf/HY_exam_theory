@@ -303,3 +303,22 @@ func TestDrawOverlap(t *testing.T) {
 		t.Fatal("总题量不足时必须报错")
 	}
 }
+
+func TestValidScoreTinyPositiveAndFormatNegative(t *testing.T) {
+	for _, bad := range []float64{0, -1, 1e-9, 1e-8, 0.001, 0.004, 10000} {
+		if ValidScore(bad) {
+			t.Errorf("分值 %v 不应通过 ValidScore 校验", bad)
+		}
+	}
+	for _, okVal := range []float64{0.01, 0.5, 1, 99.99, 9999.99} {
+		if !ValidScore(okVal) {
+			t.Errorf("分值 %v 应通过 ValidScore 校验", okVal)
+		}
+	}
+	if got := FormatScore(-1.5); got != "-1.5" {
+		t.Errorf("FormatScore(-1.5) 期望 -1.5，实际 %q", got)
+	}
+	if got := FormatScore(-0.5); got != "-0.5" {
+		t.Errorf("FormatScore(-0.5) 期望 -0.5，实际 %q", got)
+	}
+}

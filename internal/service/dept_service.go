@@ -145,7 +145,7 @@ func (s *DeptService) Create(ctx context.Context, input CreateDeptInput) (*DeptD
 
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
 		if parentID != "" {
-			if _, err := s.depts.GetByID(txCtx, parentID); err != nil {
+			if _, err := s.depts.GetByIDForUpdate(txCtx, parentID); err != nil {
 				if repo.IsNotFound(err) {
 					return NewBizError("所选上级部门不存在")
 				}
@@ -192,37 +192,26 @@ func (s *DeptService) Update(ctx context.Context, input UpdateDeptInput) (*DeptD
 
 	var updated *model.Dept
 	err := s.tx.InTx(ctx, func(txCtx context.Context) error {
-		existing, err := s.depts.GetByID(txCtx, deptID)
+		all, err := s.depts.ListAllForUpdate(txCtx)
 		if err != nil {
-			if repo.IsNotFound(err) {
-				return NewBizError("部门不存在")
-			}
-			return WrapBizError("查询部门失败", err)
+			return WrapBizError("锁定部门树失败", err)
 		}
+		byID := make(map[string]model.Dept, len(all))
+		for _, d := range all {
+			byID[d.DeptID] = d
+		}
+		existingVal, ok := byID[deptID]
+		if !ok {
+			return NewBizError("部门不存在")
+		}
+		existing := &existingVal
 
 		if parentID != "" {
-			all, err := s.depts.ListAll(txCtx)
-			if err != nil {
-				return WrapBizError("校验部门层级关系失败", err)
-			}
-			byID := make(map[string]model.Dept, len(all))
-			for _, d := range all {
-				byID[d.DeptID] = d
-			}
 			if _, ok := byID[parentID]; !ok {
 				return NewBizError("所选上级部门不存在")
 			}
-			// 沿 parentID 向上追溯，若碰到当前 deptID 说明形成了环。
-			cur := parentID
-			for cur != "" {
-				if cur == deptID {
-					return NewBizError("不能将当前部门的下级部门设为上级部门")
-				}
-				node, ok := byID[cur]
-				if !ok {
-					break
-				}
-				cur = node.ParentID
+			if hasDeptCycle(byID, deptID, parentID) {
+				return NewBizError("不能将当前部门的下级部门设为上级部门")
 			}
 		}
 
@@ -264,7 +253,7 @@ func (s *DeptService) Delete(ctx context.Context, deptID string) error {
 	}
 
 	return s.tx.InTx(ctx, func(txCtx context.Context) error {
-		if _, err := s.depts.GetByID(txCtx, deptID); err != nil {
+		if _, err := s.depts.GetByIDForUpdate(txCtx, deptID); err != nil {
 			if repo.IsNotFound(err) {
 				return NewBizError("部门不存在")
 			}
@@ -291,6 +280,27 @@ func (s *DeptService) Delete(ctx context.Context, deptID string) error {
 		}
 		return nil
 	})
+}
+
+// hasDeptCycle 检测将 deptID 挂载到 parentID 下是否会形成环（含对历史脏环的防死循环保护）。
+func hasDeptCycle(byID map[string]model.Dept, deptID, parentID string) bool {
+	visited := make(map[string]struct{}, len(byID))
+	cur := parentID
+	for cur != "" {
+		if cur == deptID {
+			return true
+		}
+		if _, seen := visited[cur]; seen {
+			return true
+		}
+		visited[cur] = struct{}{}
+		node, ok := byID[cur]
+		if !ok {
+			break
+		}
+		cur = node.ParentID
+	}
+	return false
 }
 
 // buildDeptTree 将扁平部门列表组装为多级树并生成全路径名 DeptNameAll。
