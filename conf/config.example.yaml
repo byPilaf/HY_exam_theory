@@ -33,7 +33,7 @@ auth:
   jwt_expire_hours: 24
   # 默认初始化超级管理员（仅当系统无任何管理员时创建）
   init_admin_account: "admin"
-  init_admin_password: "Pms123456"
+  init_admin_password: "pms123456"
   init_admin_name: "系统管理员"
 
 file:
