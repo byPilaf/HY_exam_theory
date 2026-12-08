@@ -1,6 +1,6 @@
-# 配置模板：请复制本文件为 conf/dev.yaml（或 conf/prod.yaml）后按本机环境修改
-# 启动时通过 --conf=dev 指定文件名（不含后缀），同时支持 EXAM_THEORY_* 环境变量覆盖
-# 例如：EXAM_THEORY_DATABASE_PASSWORD=your_password
+# 通用配置模板：请按环境复制本文件（本机开发复制为 conf/dev.yaml，测试/生产可复制为 conf/test.yaml、conf/prod.yaml 等）
+# 启动时通过 --conf=<name> 指定文件名（不含后缀，默认 prod）
+# 仅敏感密码/密钥支持环境变量覆盖：EXAM_THEORY_DATABASE_PASSWORD、EXAM_THEORY_AUTH_JWT_SECRET、EXAM_THEORY_AUTH_INIT_ADMIN_PASSWORD
 
 # 运行模式：standalone（独立服务）| component（组件模式，后续扩展）
 mode: standalone
@@ -12,7 +12,6 @@ server:
   write_timeout_sec: 60
   public_base_url: "" # 对外访问根地址（可选，如 https://exam.example.com；为空时自动回退为当前请求 Host）
   web_dir: "./static/web" # 前端构建产物静态目录（挂载在根路径 /，支持 SPA History 路由回退）
-  # enable_debug_page: true # 可选：显式开关 /debug 联调原型页；未配置时 debug/test 模式开启、release 模式自动关闭
 
 database:
   # postgres（PG 14）| opengauss（OpenGauss 6.0.6 PG兼容模式）| mysql（预留）

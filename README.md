@@ -84,7 +84,7 @@ exam-theory/
 │   ├── server/main.go          # 服务入口、依赖装配、后台定时协程（自动开放 / 超时交卷 / 模拟练习结算）
 │   └── gentemplate/main.go     # 静态导入样例生成工具
 ├── conf/
-│   └── dev.example.yaml        # 配置文件模板（复制为 dev.yaml 使用）
+│   └── config.example.yaml     # 通用配置模板（本机复制为 dev.yaml，生产可复制为 prod.yaml 等）
 ├── docs/
 │   ├── PLAN.md                 # 分阶段研发计划与验收清单
 │   ├── ENGINEERING_PATTERNS.md # 核心工程设计与算法实战教程
@@ -114,13 +114,13 @@ exam-theory/
 
 ### 3.1 准备配置
 
-复制配置文件模板并修改数据库连接信息：
+复制通用配置文件模板并按环境修改数据库连接信息（本机开发使用 `conf/dev.yaml`，测试/生产可按需复制为 `conf/prod.yaml` 等并通过 `--conf=prod` 启动）：
 
 ```bash
-cp conf/dev.example.yaml conf/dev.yaml
+cp conf/config.example.yaml conf/dev.yaml
 ```
 
-支持通过环境变量 `EXAM_THEORY_*` 覆盖任意 YAML 配置项（含未写入 YAML 的字段，例如 `EXAM_THEORY_DATABASE_PASSWORD`、`EXAM_THEORY_AUTH_JWT_SECRET`、`EXAM_THEORY_SERVER_ENABLE_DEBUG_PAGE`）。生产 `release` 模式将强制阻断空密钥或弱密钥（`< 32` 字节 / 默认占位值），并默认关闭 `/debug` 联调页、隐藏接口响应中的底层 `error` 详情。
+仅敏感密码与密钥支持通过环境变量覆盖：`EXAM_THEORY_DATABASE_PASSWORD`、`EXAM_THEORY_AUTH_JWT_SECRET`、`EXAM_THEORY_AUTH_INIT_ADMIN_PASSWORD`（其余配置项统一以 YAML 文件为准）。生产 `release` 模式将强制阻断空密钥或弱密钥（`< 32` 字节 / 默认占位值），并隐藏接口响应中的底层 `error` 详情；`/debug` 联调页仅在 `--conf=dev` 环境下开放。
 
 ### 3.2 启动服务与运行测试
 
@@ -128,7 +128,7 @@ cp conf/dev.example.yaml conf/dev.yaml
 # 运行全部单元测试
 go test -count=1 ./...
 
-# 编译并启动服务（默认读取 conf/dev.yaml，监听 9100 端口）
+# 编译并启动服务（不传 --conf 默认读取 conf/prod.yaml；本机开发指定 --conf=dev，监听 9100 端口）
 go run ./cmd/server --conf=dev
 ```
 

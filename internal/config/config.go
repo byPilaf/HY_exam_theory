@@ -15,12 +15,18 @@ const (
 
 // Config 系统根配置结构，对应 conf/<name>.yaml。
 type Config struct {
+	ConfName string         `mapstructure:"-"`        // 当前加载的配置名（由 --conf 指定，默认 prod）
 	Mode     string         `mapstructure:"mode"`     // 运行模式：standalone | component
 	Server   ServerConfig   `mapstructure:"server"`   // HTTP 服务配置
 	Database DatabaseConfig `mapstructure:"database"` // 数据库连接配置
 	Auth     AuthConfig     `mapstructure:"auth"`     // 认证与默认管理员配置
 	File     FileConfig     `mapstructure:"file"`     // 文件存储与访问路径配置
 	Log      LogConfig      `mapstructure:"log"`      // 日志输出配置
+}
+
+// DebugPageEnabled 判断是否允许访问 /debug 联调原型页（仅 --conf=dev 环境开放，其余环境一律关闭）。
+func (c Config) DebugPageEnabled() bool {
+	return strings.EqualFold(strings.TrimSpace(c.ConfName), "dev")
 }
 
 // ServerConfig HTTP 服务监听与超时配置。
@@ -31,20 +37,11 @@ type ServerConfig struct {
 	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"` // 响应写入超时（秒）
 	PublicBaseURL   string `mapstructure:"public_base_url"`   // 对外访问根地址（用于生成扫码直考二维码链接，如 https://exam.example.com）
 	WebDir          string `mapstructure:"web_dir"`           // 前端打包静态资源根目录（默认 ./static/web，挂载在根路径 /）
-	EnableDebugPage *bool  `mapstructure:"enable_debug_page"` // 是否开启 /debug 联调原型页（未配置时 release 模式默认关闭，其余模式开启）
 }
 
 // IsReleaseMode 判断 Gin 是否运行在生产 release 模式（忽略大小写与首尾空白）。
 func (s ServerConfig) IsReleaseMode() bool {
 	return strings.EqualFold(strings.TrimSpace(s.GinMode), "release")
-}
-
-// DebugPageEnabled 判断是否启用 /debug 联调原型页（显式配置优先，否则在非 release 模式下默认开启）。
-func (s ServerConfig) DebugPageEnabled() bool {
-	if s.EnableDebugPage != nil {
-		return *s.EnableDebugPage
-	}
-	return !s.IsReleaseMode()
 }
 
 // DatabaseConfig 数据库连接与连接池配置。
@@ -95,14 +92,14 @@ type LogConfig struct {
 	Development bool   `mapstructure:"development"` // 是否开启开发模式（控制台彩色输出）
 }
 
-// Load 解析命令行参数 --conf=dev 并加载对应 conf/<name>.yaml。
+// Load 解析命令行参数 --conf=<name>（默认 prod）并加载对应 conf/<name>.yaml。
 func Load() (*Config, error) {
-	confName := pflag.String("conf", "dev", "配置文件名称（位于 conf/ 目录下，不含后缀）")
+	confName := pflag.String("conf", "prod", "配置文件名称（位于 conf/ 目录下，不含后缀，默认 prod）")
 	pflag.Parse()
 	return LoadByName(*confName)
 }
 
-// LoadByName 按配置名加载 YAML，支持环境变量 EXAM_THEORY_* 覆盖。
+// LoadByName 按配置名加载 YAML，仅支持敏感字段（数据库密码、JWT 密钥、初始管理员密码）通过环境变量 EXAM_THEORY_* 覆盖。
 func LoadByName(name string) (*Config, error) {
 	v := viper.New()
 	v.SetConfigName(name)
@@ -113,8 +110,7 @@ func LoadByName(name string) (*Config, error) {
 
 	v.SetEnvPrefix("EXAM_THEORY")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	bindAllEnvKeys(v)
-	v.AutomaticEnv()
+	bindSecretEnvKeys(v)
 
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("读取配置文件失败: %w", err)
@@ -124,42 +120,17 @@ func LoadByName(name string) (*Config, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("解析配置失败: %w", err)
 	}
+	cfg.ConfName = strings.TrimSpace(name)
 	cfg.applyDefaults()
 	return &cfg, nil
 }
 
-// bindAllEnvKeys 显式绑定全部叶子配置键到环境变量，避免 Viper 在 YAML 未声明某键时忽略 EXAM_THEORY_* 覆盖。
-func bindAllEnvKeys(v *viper.Viper) {
+// bindSecretEnvKeys 仅绑定敏感密码与密钥类配置键到环境变量，避免普通配置被环境意外覆盖。
+func bindSecretEnvKeys(v *viper.Viper) {
 	keys := []string{
-		"mode",
-		"server.port",
-		"server.gin_mode",
-		"server.read_timeout_sec",
-		"server.write_timeout_sec",
-		"server.public_base_url",
-		"server.web_dir",
-		"server.enable_debug_page",
-		"database.driver",
-		"database.host",
-		"database.port",
-		"database.user",
 		"database.password",
-		"database.dbname",
-		"database.sslmode",
-		"database.timezone",
-		"database.max_open_conns",
-		"database.max_idle_conns",
-		"database.conn_max_lifetime_min",
-		"database.log_level",
 		"auth.jwt_secret",
-		"auth.jwt_expire_hours",
-		"auth.init_admin_account",
 		"auth.init_admin_password",
-		"auth.init_admin_name",
-		"file.storage_dir",
-		"file.public_prefix",
-		"log.level",
-		"log.development",
 	}
 	for _, k := range keys {
 		_ = v.BindEnv(k)

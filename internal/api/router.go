@@ -69,8 +69,8 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 	uploadsGroup := r.Group(publicPrefix, staticUploadSecurityHeaders())
 	uploadsGroup.StaticFS("", gin.Dir(deps.Config.File.StorageDir, false))
 
-	// 轻量级接口联调原型页（零构建单文件静态页；release 模式默认关闭，可通过 server.enable_debug_page 显式控制）
-	if deps.Config.Server.DebugPageEnabled() {
+	// 轻量级接口联调原型页（零构建单文件静态页；仅 --conf=dev 环境开放）
+	if deps.Config.DebugPageEnabled() {
 		r.StaticFile("/debug", "static/debug/index.html")
 		r.GET("/debug/", func(c *gin.Context) {
 			c.Redirect(http.StatusMovedPermanently, "/debug")
