@@ -6,6 +6,10 @@ const (
 	AccessModeWhitelist = "whitelist" // 仅名单内考生可考
 	AccessModeOpen      = "open"      // 预留：扫码登录后自动加入开考
 
+	RevealModeNever     = "never"     // 不展示
+	RevealModeImmediate = "immediate" // 交卷后立即展示
+	RevealModeAfterEnd  = "after_end" // 考核结束/关闭后展示
+
 	AttemptStatusRunning   int16 = 1 // 答题中
 	AttemptStatusSubmitted int16 = 2 // 已交卷
 	AttemptStatusVoided    int16 = 3 // 已作废
@@ -24,6 +28,8 @@ type Exam struct {
 	PaperSnapshot  string     `gorm:"column:paper_snapshot" json:"-"`                          // 冻结的试卷与题目快照 JSON（theory.Paper）
 	EntryCode      string     `gorm:"column:entry_code" json:"entry_code"`                     // 扫码入口唯一短码（支持刷新作废旧二维码）
 	AccessMode     string     `gorm:"column:access_mode" json:"access_mode"`                   // 准入模式：whitelist 仅名单内 / open 扫码即考
+	ShowJudgeMode  string     `gorm:"column:show_judge_mode" json:"show_judge_mode"`           // 交卷后逐题对错与得分展示策略：never / immediate / after_end
+	ShowAnswerMode string     `gorm:"column:show_answer_mode" json:"show_answer_mode"`         // 交卷后标准答案与解析展示策略：never / immediate / after_end
 	StartAt        *time.Time `gorm:"column:start_at" json:"start_at,omitempty"`               // 考核开始时间（为空表示不限开始时间）
 	EndAt          *time.Time `gorm:"column:end_at" json:"end_at,omitempty"`                   // 考核截止时间（为空表示不限截止时间）
 	IsOpen         bool       `gorm:"column:is_open" json:"is_open"`                           // 是否开放答题（考务手动总开关）

@@ -36,6 +36,7 @@ database:
 	t.Cleanup(func() { _ = os.Chdir(origWD) })
 
 	t.Setenv("EXAM_THEORY_SERVER_PUBLIC_BASE_URL", "https://exam.example.com")
+	t.Setenv("EXAM_THEORY_SERVER_WEB_DIR", "./custom/web")
 	t.Setenv("EXAM_THEORY_SERVER_ENABLE_DEBUG_PAGE", "false")
 	t.Setenv("EXAM_THEORY_AUTH_JWT_SECRET", "0123456789abcdef0123456789abcdef")
 
@@ -45,6 +46,9 @@ database:
 	}
 	if cfg.Server.PublicBaseURL != "https://exam.example.com" {
 		t.Errorf("期望 public_base_url 被环境变量覆盖，实际 %q", cfg.Server.PublicBaseURL)
+	}
+	if cfg.Server.WebDir != "./custom/web" {
+		t.Errorf("期望 web_dir 被环境变量覆盖，实际 %q", cfg.Server.WebDir)
 	}
 	if cfg.Server.EnableDebugPage == nil || *cfg.Server.EnableDebugPage {
 		t.Errorf("期望 enable_debug_page 被环境变量覆盖为 false，实际 %v", cfg.Server.EnableDebugPage)

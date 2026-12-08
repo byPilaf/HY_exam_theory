@@ -11,6 +11,7 @@ server:
   read_timeout_sec: 30
   write_timeout_sec: 60
   public_base_url: "" # 对外访问根地址（可选，如 https://exam.example.com；为空时自动回退为当前请求 Host）
+  web_dir: "./static/web" # 前端构建产物静态目录（挂载在根路径 /，支持 SPA History 路由回退）
   # enable_debug_page: true # 可选：显式开关 /debug 联调原型页；未配置时 debug/test 模式开启、release 模式自动关闭
 
 database:

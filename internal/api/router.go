@@ -3,6 +3,9 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
@@ -80,6 +83,7 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 	})
 
 	RegisterRoutes(r.Group("/api"), deps)
+	registerWebStaticRoutes(r, deps.Config.Server.WebDir, publicPrefix)
 	return r
 }
 
@@ -291,4 +295,90 @@ func staticUploadSecurityHeaders() gin.HandlerFunc {
 		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 		c.Next()
 	}
+}
+
+// registerWebStaticRoutes 将前端构建产物目录挂载到根路径 /，支持静态文件直出与 SPA History 路由回退。
+// 保留 /api、静态上传前缀与 /debug 等后端路径不回退到 index.html，避免接口 404 误返回 HTML 或绕过 /debug 开关。
+func registerWebStaticRoutes(r *gin.Engine, webDir string, uploadPrefix string) {
+	webDir = strings.TrimSpace(webDir)
+	uploadPrefix = strings.TrimRight(strings.TrimSpace(uploadPrefix), "/")
+	if uploadPrefix == "" {
+		uploadPrefix = "/uploads"
+	}
+
+	var absRoot string
+	if webDir != "" {
+		if abs, err := filepath.Abs(webDir); err == nil {
+			absRoot = abs
+		}
+	}
+
+	r.NoRoute(func(c *gin.Context) {
+		reqPath := path.Clean("/" + c.Request.URL.Path)
+
+		// 后端 API 路由未命中时统一返回 JSON 404，绝不回退到前端 HTML。
+		if hasPathPrefix(reqPath, "/api") {
+			c.JSON(http.StatusNotFound, Envelope{
+				Code:    CodeFail,
+				Message: "接口不存在",
+			})
+			return
+		}
+
+		// 未配置前端目录、非 GET/HEAD 请求，或命中上传/调试保留前缀时直接返回 404。
+		if absRoot == "" ||
+			(c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) ||
+			hasPathPrefix(reqPath, uploadPrefix) ||
+			hasPathPrefix(reqPath, "/debug") {
+			c.Status(http.StatusNotFound)
+			return
+		}
+
+		relPath := strings.TrimPrefix(reqPath, "/")
+		if relPath != "" {
+			if target, ok := safeJoinUnderRoot(absRoot, relPath); ok {
+				if info, err := os.Stat(target); err == nil && !info.IsDir() {
+					if strings.EqualFold(filepath.Base(target), "index.html") {
+						c.Header("Cache-Control", "no-cache")
+					}
+					http.ServeFile(c.Writer, c.Request, target)
+					return
+				}
+			}
+
+			// 带有非 HTML 扩展名的资源文件缺失时直接返回 404，避免 JS/CSS/图片缺失误返回 index.html。
+			ext := strings.ToLower(path.Ext(reqPath))
+			if ext != "" && ext != ".html" && ext != ".htm" {
+				c.Status(http.StatusNotFound)
+				return
+			}
+		}
+
+		// SPA History 路由回退到 index.html（如 /、/login、/exam/join?entry_code=...）。
+		indexPath := filepath.Join(absRoot, "index.html")
+		if info, err := os.Stat(indexPath); err != nil || info.IsDir() {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		c.Header("Cache-Control", "no-cache")
+		http.ServeFile(c.Writer, c.Request, indexPath)
+	})
+}
+
+// hasPathPrefix 判断已清洗的 URL 路径是否等于指定前缀或位于其子路径下。
+func hasPathPrefix(cleanedPath, prefix string) bool {
+	if prefix == "" || prefix == "/" {
+		return false
+	}
+	return cleanedPath == prefix || strings.HasPrefix(cleanedPath, prefix+"/")
+}
+
+// safeJoinUnderRoot 将相对 URL 路径安全拼接到根目录内，拦截任何目录穿越尝试。
+func safeJoinUnderRoot(absRoot, relPath string) (string, bool) {
+	target := filepath.Join(absRoot, filepath.FromSlash(relPath))
+	rel, err := filepath.Rel(absRoot, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return target, true
 }

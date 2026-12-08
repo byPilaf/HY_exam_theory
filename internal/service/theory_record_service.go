@@ -181,7 +181,7 @@ func (s *TheoryAttemptService) RecordInfo(ctx context.Context, attemptID string)
 	answeredCount := 0
 	correctCount := 0
 	for _, q := range qRows {
-		dto := buildAttemptQuestionDTO(q, true)
+		dto := buildAttemptQuestionDTO(q, true, true)
 		if dto.Answered {
 			answeredCount++
 		}

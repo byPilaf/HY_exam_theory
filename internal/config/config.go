@@ -30,6 +30,7 @@ type ServerConfig struct {
 	ReadTimeoutSec  int    `mapstructure:"read_timeout_sec"`  // 请求读取超时（秒）
 	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"` // 响应写入超时（秒）
 	PublicBaseURL   string `mapstructure:"public_base_url"`   // 对外访问根地址（用于生成扫码直考二维码链接，如 https://exam.example.com）
+	WebDir          string `mapstructure:"web_dir"`           // 前端打包静态资源根目录（默认 ./static/web，挂载在根路径 /）
 	EnableDebugPage *bool  `mapstructure:"enable_debug_page"` // 是否开启 /debug 联调原型页（未配置时 release 模式默认关闭，其余模式开启）
 }
 
@@ -136,6 +137,7 @@ func bindAllEnvKeys(v *viper.Viper) {
 		"server.read_timeout_sec",
 		"server.write_timeout_sec",
 		"server.public_base_url",
+		"server.web_dir",
 		"server.enable_debug_page",
 		"database.driver",
 		"database.host",
@@ -180,6 +182,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Server.WriteTimeoutSec <= 0 {
 		c.Server.WriteTimeoutSec = 60
+	}
+	if strings.TrimSpace(c.Server.WebDir) == "" {
+		c.Server.WebDir = "./static/web"
 	}
 	if c.Database.Driver == "" {
 		c.Database.Driver = "postgres"

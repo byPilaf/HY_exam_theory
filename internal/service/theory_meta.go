@@ -25,6 +25,7 @@ type TheoryMeta struct {
 	AttemptStatus  []TheoryMetaOption       `json:"attempt_status"`  // 正式答卷状态字典
 	SubmitTypes    []TheoryMetaOption       `json:"submit_types"`    // 交卷方式字典
 	AccessModes    []TheoryMetaStringOption `json:"access_modes"`    // 考核准入模式字典
+	RevealModes    []TheoryMetaStringOption `json:"reveal_modes"`    // 交卷后对错/答案解析展示策略字典
 	PracticeTypes  []TheoryMetaOption       `json:"practice_types"`  // 理论练习类型字典
 	PracticeStatus []TheoryMetaOption       `json:"practice_status"` // 理论练习状态字典
 }
@@ -59,6 +60,11 @@ func GetTheoryMeta() TheoryMeta {
 		AccessModes: []TheoryMetaStringOption{
 			{Value: model.AccessModeWhitelist, Label: "仅名单内考生"},
 			{Value: model.AccessModeOpen, Label: "扫码即考"},
+		},
+		RevealModes: []TheoryMetaStringOption{
+			{Value: model.RevealModeAfterEnd, Label: "考核结束后展示"},
+			{Value: model.RevealModeImmediate, Label: "交卷后立即展示"},
+			{Value: model.RevealModeNever, Label: "不展示"},
 		},
 		PracticeTypes: []TheoryMetaOption{
 			{Value: int(model.PracticeTypeBank), Label: "题库练习"},

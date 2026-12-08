@@ -20,12 +20,10 @@ import (
 )
 
 const (
-	// PracticeOrderRandom 题库练习随机顺序。
+	// PracticeOrderRandom 题库练习固定采用随机出题顺序。
 	PracticeOrderRandom = "random"
-	// PracticeOrderSequence 题库练习顺序出题。
-	PracticeOrderSequence = "sequence"
 	// PracticeMaxQuestions 单场题库练习最大题量上限（0 表示按上限抽取全部）。
-	PracticeMaxQuestions = 200
+	PracticeMaxQuestions = 2000
 )
 
 // errPracticeExpired 内部哨兵错误：模拟练习已超过截止时间，需在独立事务中触发超时自动结算。
@@ -68,13 +66,13 @@ func NewTheoryPracticeService(
 
 // ---------- 请求入参 ----------
 
-// StartBankPracticeInput 发起题库练习请求入参。
+// StartBankPracticeInput 发起题库练习请求入参（固定随机出题；同人同题库同筛选条件默认复用进行中的练习）。
 type StartBankPracticeInput struct {
 	BankID        string   `json:"bank_id"`        // 来源题库 ID（必填）
 	QuestionTypes []int    `json:"question_types"` // 题型筛选（空表示不限）
 	KnowledgeIDs  []string `json:"knowledge_ids"`  // 知识点 ID 集合（空表示不限；含全零 UUID 表示未分类）
-	Order         string   `json:"order"`          // 出题顺序：random（默认） / sequence
-	QuestionCount int      `json:"question_count"` // 抽题数量（0 表示全部，最多 200 题）
+	QuestionCount int      `json:"question_count"` // 抽题数量（0 表示全部，最多 2000 题）
+	Restart       bool     `json:"restart"`        // 是否放弃同条件进行中的旧练习并重新开启一场（默认 false，复用旧进度）
 }
 
 // StartMockPracticeInput 发起模拟练习请求入参。
@@ -190,7 +188,8 @@ type PracticeDetailDTO struct {
 	BankName         string                `json:"bank_name"`          // 来源题库名称
 	PaperID          *string               `json:"paper_id,omitempty"` // 来源试卷 ID（模拟练习有效）
 	PaperName        string                `json:"paper_name"`         // 来源试卷名称（模拟练习有效）
-	Order            string                `json:"order,omitempty"`    // 出题顺序（题库练习有效）
+	Order            string                `json:"order,omitempty"`    // 出题顺序（题库练习固定为 random）
+	Reused           bool                  `json:"reused,omitempty"`   // 是否复用了同条件进行中的题库练习（仅 bank/start 命中复用时为 true）
 	GradeScale       int                   `json:"grade_scale"`        // 评定制（模拟练习有效）
 	GradeScaleName   string                `json:"grade_scale_name"`   // 评定制中文名称
 	PassScore        float64               `json:"pass_score"`         // 及格/合格分数线
@@ -387,7 +386,9 @@ func (s *TheoryPracticeService) ListKnowledge(ctx context.Context, bankID string
 	return result, nil
 }
 
-// StartBankPractice 按题库、题型、知识点、顺序与题量发起一场题库练习。
+// StartBankPractice 按题库、题型、知识点与题量发起一场随机题库练习。
+// 同人、同题库、同筛选条件（题型+知识点+抽题数量）下，若已存在进行中的练习则默认直接复用；
+// 传入 restart=true 时自动结束旧的进行中练习并重新抽取一套。
 func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal port.Principal, in StartBankPracticeInput) (*PracticeDetailDTO, error) {
 	bankID := strings.TrimSpace(in.BankID)
 	if bankID == "" {
@@ -396,13 +397,6 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 	if in.QuestionCount < 0 || in.QuestionCount > PracticeMaxQuestions {
 		return nil, NewBizError(fmt.Sprintf("单场练习最多 %d 题，0 表示全部", PracticeMaxQuestions))
 	}
-	order := strings.TrimSpace(in.Order)
-	if order == "" {
-		order = PracticeOrderRandom
-	}
-	if order != PracticeOrderRandom && order != PracticeOrderSequence {
-		return nil, NewBizError("出题顺序仅支持 random（随机）或 sequence（顺序）")
-	}
 
 	qTypes, err := normalizePracticeQuestionTypes(in.QuestionTypes)
 	if err != nil {
@@ -410,7 +404,7 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 	}
 	kIDs := normalizePracticeKnowledgeIDs(in.KnowledgeIDs)
 
-	// 事务外完成题库校验、抽题与快照组装，缩短事务持锁时间。
+	// 事务外完成题库与知识点合法性校验。
 	bank, err := s.banks.GetByID(ctx, bankID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -435,6 +429,23 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 		}
 	}
 
+	// 快速路径：非强制重开时先检查是否已有同条件进行中的练习，命中则直接复用，免去重复抽题。
+	if !in.Restart {
+		runningList, err := s.practices.ListRunningBankPractices(ctx, principal.UserID, bankID, in.QuestionCount, false)
+		if err != nil {
+			return nil, WrapBizError("查询进行中的题库练习失败", err)
+		}
+		if matched := findMatchingBankPractices(runningList, qTypes, kIDs); len(matched) > 0 {
+			detail, err := s.GetPracticeInfo(ctx, principal, matched[0].PracticeID)
+			if err != nil {
+				return nil, err
+			}
+			detail.Reused = true
+			return detail, nil
+		}
+	}
+
+	// 事务外完成抽题与快照组装，缩短事务持锁时间。
 	candidates, err := s.practices.ListBankQuestionsForPractice(ctx, bankID, qTypes, kIDs)
 	if err != nil {
 		return nil, WrapBizError("查询符合条件的试题失败", err)
@@ -443,7 +454,7 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 		return nil, NewBizError("没有符合条件的题目")
 	}
 
-	selected := selectPracticeBankQuestions(candidates, order, in.QuestionCount)
+	selected := selectPracticeBankQuestions(candidates, in.QuestionCount)
 	kNames, filePaths, err := s.loadQuestionMetaMaps(ctx, selected)
 	if err != nil {
 		return nil, err
@@ -461,7 +472,7 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 	cfgBytes, err := json.Marshal(practiceConfigJSON{
 		QuestionTypes: qTypes,
 		KnowledgeIDs:  kIDs,
-		Order:         order,
+		Order:         PracticeOrderRandom,
 		QuestionCount: in.QuestionCount,
 	})
 	if err != nil {
@@ -485,7 +496,34 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 		UpdateAt:        now,
 	}
 
+	var reusedID string
 	if err := s.tx.InTx(ctx, func(txCtx context.Context) error {
+		// 对当前用户加行锁并二次检查，防止快速连点并发创建多场同条件练习。
+		if err := s.practices.LockUserRow(txCtx, principal.UserID); err != nil {
+			return WrapBizError("锁定用户练习状态失败", err)
+		}
+		runningList, err := s.practices.ListRunningBankPractices(txCtx, principal.UserID, bankID, in.QuestionCount, true)
+		if err != nil {
+			return WrapBizError("查询进行中的题库练习失败", err)
+		}
+		matched := findMatchingBankPractices(runningList, qTypes, kIDs)
+		if len(matched) > 0 {
+			if !in.Restart {
+				reusedID = matched[0].PracticeID
+				return nil
+			}
+			// 强制重开：将同条件旧的进行中练习结算为已结束，保留历史记录。
+			for _, old := range matched {
+				counts, err := s.practices.CountQuestionProgress(txCtx, old.PracticeID)
+				if err != nil {
+					return WrapBizError("统计旧练习进度失败", err)
+				}
+				if _, err := s.practices.MarkFinished(txCtx, old.PracticeID, now, counts.AnsweredCount, counts.CorrectCount, nil, ""); err != nil {
+					return WrapBizError("结束旧题库练习失败", err)
+				}
+			}
+		}
+
 		if err := s.practices.Create(txCtx, practice); err != nil {
 			return WrapBizError("创建题库练习失败", err)
 		}
@@ -497,7 +535,18 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 		return nil, err
 	}
 
-	return s.GetPracticeInfo(ctx, principal, practiceID)
+	targetID := practiceID
+	if reusedID != "" {
+		targetID = reusedID
+	}
+	detail, err := s.GetPracticeInfo(ctx, principal, targetID)
+	if err != nil {
+		return nil, err
+	}
+	if reusedID != "" {
+		detail.Reused = true
+	}
+	return detail, nil
 }
 
 // StartMockPractice 按指定试卷模板当前定义抽题发起一场模拟练习（独立于正式考核）。
@@ -1136,15 +1185,13 @@ func buildPracticeQuestionRow(practiceID string, sortNo int, q model.Question, s
 	}
 }
 
-// selectPracticeBankQuestions 按顺序模式（随机打乱或顺序）与题量上限截取题库练习试题。
-func selectPracticeBankQuestions(candidates []model.Question, order string, requestedCount int) []model.Question {
+// selectPracticeBankQuestions 随机打乱候选试题并按题量上限截取题库练习试题。
+func selectPracticeBankQuestions(candidates []model.Question, requestedCount int) []model.Question {
 	selected := append([]model.Question(nil), candidates...)
-	if order == PracticeOrderRandom {
-		rng := newTheoryRand()
-		rng.Shuffle(len(selected), func(i, j int) {
-			selected[i], selected[j] = selected[j], selected[i]
-		})
-	}
+	rng := newTheoryRand()
+	rng.Shuffle(len(selected), func(i, j int) {
+		selected[i], selected[j] = selected[j], selected[i]
+	})
 	limit := requestedCount
 	if limit <= 0 || limit > PracticeMaxQuestions {
 		limit = PracticeMaxQuestions
@@ -1153,6 +1200,46 @@ func selectPracticeBankQuestions(candidates []model.Question, order string, requ
 		selected = selected[:limit]
 	}
 	return selected
+}
+
+// findMatchingBankPractices 从进行中的题库练习列表中筛出筛选条件（题型 + 知识点）完全一致的记录。
+func findMatchingBankPractices(list []model.Practice, qTypes []int, kIDs []string) []model.Practice {
+	matched := make([]model.Practice, 0)
+	for _, p := range list {
+		if matchBankPracticeConfig(p.Config, qTypes, kIDs) {
+			matched = append(matched, p)
+		}
+	}
+	return matched
+}
+
+// matchBankPracticeConfig 对比已落库练习配置与规范化后的题型、知识点筛选条件是否一致。
+func matchBankPracticeConfig(rawConfig string, qTypes []int, kIDs []string) bool {
+	var cfg practiceConfigJSON
+	if strings.TrimSpace(rawConfig) != "" {
+		if err := json.Unmarshal([]byte(rawConfig), &cfg); err != nil {
+			return false
+		}
+	}
+	cfgTypes, err := normalizePracticeQuestionTypes(cfg.QuestionTypes)
+	if err != nil {
+		return false
+	}
+	cfgKIDs := normalizePracticeKnowledgeIDs(cfg.KnowledgeIDs)
+	if len(cfgTypes) != len(qTypes) || len(cfgKIDs) != len(kIDs) {
+		return false
+	}
+	for i := range qTypes {
+		if cfgTypes[i] != qTypes[i] {
+			return false
+		}
+	}
+	for i := range kIDs {
+		if cfgKIDs[i] != kIDs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // gradePracticeQuestions 对模拟练习整套题目执行判分，返回分桶补丁、总分（整数分累加）、已答题数与答对题数。
@@ -1253,12 +1340,8 @@ func buildPracticeDetailDTO(p model.Practice, qRows []model.PracticeQuestion, no
 		questions = append(questions, buildPracticeQuestionDTO(q, reveal))
 	}
 
-	var cfg practiceConfigJSON
-	if strings.TrimSpace(p.Config) != "" {
-		_ = json.Unmarshal([]byte(p.Config), &cfg)
-	}
-	order := cfg.Order
-	if p.PracticeType == model.PracticeTypeBank && order == "" {
+	order := ""
+	if p.PracticeType == model.PracticeTypeBank {
 		order = PracticeOrderRandom
 	}
 
@@ -1309,6 +1392,7 @@ func normalizePracticeQuestionTypes(values []int) ([]int, error) {
 			out = append(out, v)
 		}
 	}
+	sort.Ints(out)
 	return out, nil
 }
 
@@ -1325,6 +1409,7 @@ func normalizePracticeKnowledgeIDs(values []string) []string {
 			out = append(out, trimmed)
 		}
 	}
+	sort.Strings(out)
 	return out
 }
 

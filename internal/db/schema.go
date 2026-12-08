@@ -138,6 +138,8 @@ func InitSchema(gormDB *gorm.DB) error {
 			paper_snapshot text NOT NULL,
 			entry_code varchar(32) NOT NULL,
 			access_mode varchar(16) NOT NULL DEFAULT 'whitelist',
+			show_judge_mode varchar(16) NOT NULL DEFAULT 'after_end',
+			show_answer_mode varchar(16) NOT NULL DEFAULT 'after_end',
 			start_at timestamptz,
 			end_at timestamptz,
 			is_open boolean NOT NULL DEFAULT true,
@@ -295,6 +297,8 @@ func InitSchema(gormDB *gorm.DB) error {
 		{Table: "exam_theory_user", Column: "token_version", Definition: "integer NOT NULL DEFAULT 1"},
 		{Table: "exam_theory_user_register", Column: "dept_id", Definition: "varchar(36) NOT NULL DEFAULT ''"},
 		{Table: "exam_theory_exam", Column: "auto_open_done", Definition: "boolean NOT NULL DEFAULT false"},
+		{Table: "exam_theory_exam", Column: "show_judge_mode", Definition: "varchar(16) NOT NULL DEFAULT 'after_end'"},
+		{Table: "exam_theory_exam", Column: "show_answer_mode", Definition: "varchar(16) NOT NULL DEFAULT 'after_end'"},
 	}
 	for _, m := range columnMigrations {
 		if err := AddColumnIfMissing(gormDB, m.Table, m.Column, m.Definition); err != nil {

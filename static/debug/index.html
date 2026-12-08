@@ -727,21 +727,13 @@
                 <span class="muted">请先选择题库</span>
               </div>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-              <div class="field" style="margin:0;">
-                <label>出题顺序</label>
-                <select id="pracOrder" class="select">
-                  <option value="random">随机出题</option>
-                  <option value="sequence">顺序出题</option>
-                </select>
-              </div>
-              <div class="field" style="margin:0;">
-                <label>抽题数量（0=全部，上限200）</label>
-                <input id="pracCount" type="number" class="input" min="0" max="200" value="20">
-              </div>
+            <div class="field" style="margin:0;">
+              <label>抽题数量（0=全部，上限2000，默认随机出题）</label>
+              <input id="pracCount" type="number" class="input" min="0" max="2000" value="20">
             </div>
-            <div>
-              <button class="btn btn-primary btn-sm" onclick="startBankPractice()">开始题库刷题</button>
+            <div class="row" style="gap:8px;">
+              <button class="btn btn-primary btn-sm" onclick="startBankPractice(false)">开始/继续题库刷题</button>
+              <button class="btn btn-sm" onclick="startBankPractice(true)">重新抽题开始</button>
             </div>
           </div>
         </div>
@@ -1161,6 +1153,24 @@
             <select id="emAccessMode" class="select">
               <option value="whitelist">仅名单内考生（whitelist）</option>
               <option value="open">扫码即考（open，预留）</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>逐题对错与得分展示</label>
+            <select id="emShowJudgeMode" class="select">
+              <option value="after_end">考核结束后展示（after_end，默认）</option>
+              <option value="immediate">交卷后立即展示（immediate）</option>
+              <option value="never">不展示（never）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>标准答案与解析展示</label>
+            <select id="emShowAnswerMode" class="select">
+              <option value="after_end">考核结束后展示（after_end，默认）</option>
+              <option value="immediate">交卷后立即展示（immediate）</option>
+              <option value="never">不展示（never）</option>
             </select>
           </div>
         </div>
@@ -2995,6 +3005,7 @@ async function loadExams(page = 1) {
         <td>
           <span class="badge ${ex.access_mode === 'open' ? 'b-amber' : 'b-slate'}">${esc(ex.access_mode_name)}</span>
           <div class="muted" style="margin-top:4px;font-size:11px;">${esc(timeRange)}</div>
+          <div class="muted" style="margin-top:2px;font-size:11px;">对错：${esc(ex.show_judge_mode_name || '考核结束后展示')} · 答案：${esc(ex.show_answer_mode_name || '考核结束后展示')}</div>
         </td>
         <td>
           <code style="font-weight:700;color:var(--primary);letter-spacing:.5px;">${esc(ex.entry_code)}</code>
@@ -3057,6 +3068,8 @@ async function openExamModal(examID = '') {
     document.getElementById('emDescription').value = '';
     pSel.value = document.getElementById('examPaperFilter').value || state.examPapers[0].paper_id;
     document.getElementById('emAccessMode').value = 'whitelist';
+    document.getElementById('emShowJudgeMode').value = 'after_end';
+    document.getElementById('emShowAnswerMode').value = 'after_end';
     document.getElementById('emStartAt').value = '';
     document.getElementById('emEndAt').value = '';
     document.getElementById('emIsOpen').checked = true;
@@ -3080,6 +3093,8 @@ async function openExamModal(examID = '') {
     document.getElementById('emPaperLockHint').textContent = '（已有答卷，禁止更换）';
   }
   document.getElementById('emAccessMode').value = ex.access_mode || 'whitelist';
+  document.getElementById('emShowJudgeMode').value = ex.show_judge_mode || 'after_end';
+  document.getElementById('emShowAnswerMode').value = ex.show_answer_mode || 'after_end';
   document.getElementById('emStartAt').value = toDatetimeLocalValue(ex.start_at);
   document.getElementById('emEndAt').value = toDatetimeLocalValue(ex.end_at);
   document.getElementById('emIsOpen').checked = !!ex.is_open;
@@ -3119,6 +3134,8 @@ async function saveExam(e) {
     description: document.getElementById('emDescription').value.trim(),
     paper_id: document.getElementById('emPaperId').value,
     access_mode: document.getElementById('emAccessMode').value,
+    show_judge_mode: document.getElementById('emShowJudgeMode').value,
+    show_answer_mode: document.getElementById('emShowAnswerMode').value,
     start_at: fromDatetimeLocalValue(document.getElementById('emStartAt').value),
     end_at: fromDatetimeLocalValue(document.getElementById('emEndAt').value),
   };
@@ -3567,7 +3584,7 @@ function renderGradedQuestionCard(q) {
     ${optsHtml}
     <div class="q-foot">
       <span>考生作答：<b>${esc(userText)}</b></span>
-      <span>标准答案：<b style="color:var(--success);">${esc(q.answer_text || '—')}</b></span>
+      ${q.answer_text ? `<span>标准答案：<b style="color:var(--success);">${esc(q.answer_text)}</b></span>` : ''}
       ${q.analysis ? '<span>解析：' + esc(q.analysis) + '</span>' : ''}
     </div>
   </div>`;
@@ -3738,15 +3755,23 @@ function renderStudentAttemptModal(d) {
     submitBtn.classList.add('hidden');
     cdEl.textContent = d.submit_type_name || d.status_name;
     banner.classList.remove('hidden');
+    const revealHints = [];
+    if (!d.show_judge) {
+      revealHints.push(d.show_judge_mode === 'never' ? '本场考核不公开逐题对错与得分' : '考核结束/关闭后可查看逐题对错与得分');
+    }
+    if (!d.show_answer) {
+      revealHints.push(d.show_answer_mode === 'never' ? '本场考核不公开标准答案与解析' : '考核结束/关闭后可查看标准答案与解析');
+    }
     banner.innerHTML = `
       <div class="row-wrap" style="justify-content:space-between;">
         <div>
           <strong style="font-size:16px;">最终得分：${d.score !== null && d.score !== undefined ? d.score : '—'} / ${d.total_score} 分</strong>
           <span class="badge b-indigo" style="margin-left:8px;">${esc(d.level_name)}</span>
-          <span class="badge b-slate" style="margin-left:6px;">答对 ${d.correct_count} / ${d.question_count} 题</span>
+          ${d.show_judge ? `<span class="badge b-slate" style="margin-left:6px;">答对 ${d.correct_count} / ${d.question_count} 题</span>` : ''}
         </div>
         <span class="muted">交卷方式：${esc(d.submit_type_name)} · ${esc(d.submit_at || '')}</span>
       </div>
+      ${revealHints.length ? `<div class="muted" style="margin-top:6px;font-size:12px;">提示：${esc(revealHints.join('；'))}</div>` : ''}
       ${d.void_reason ? `<div style="color:var(--danger);margin-top:6px;font-size:12px;">作废原因：${esc(d.void_reason)}</div>` : ''}
     `;
     document.getElementById('saQuestionList').innerHTML = (d.questions || []).map(q => renderGradedQuestionCard(q)).join('');
@@ -3924,22 +3949,21 @@ async function loadPracticeKnowledge() {
   `).join('');
 }
 
-async function startBankPractice() {
+async function startBankPractice(restart = false) {
   const bankID = document.getElementById('pracBankSelect').value;
   if (!bankID) return toast('请先选择题库', true);
   const qTypes = Array.from(document.querySelectorAll('input[name="pracType"]:checked')).map(el => Number(el.value));
   const kIDs = Array.from(document.querySelectorAll('input[name="pracKnowledge"]:checked')).map(el => el.value);
-  const order = document.getElementById('pracOrder').value;
   const count = Number(document.getElementById('pracCount').value || 0);
   const res = await api('/api/student/theory/practice/bank/start', {
     bank_id: bankID,
     question_types: qTypes,
     knowledge_ids: kIDs,
-    order,
     question_count: count,
+    restart,
   });
   if (res.code !== 1) return toast(res.message || '发起题库练习失败', true);
-  toast('已开启题库刷题！');
+  toast(res.data && res.data.reused ? '已恢复同条件进行中的练习进度！' : '已开启题库刷题！');
   renderPracticeModal(res.data);
   loadPracticeList(1);
 }

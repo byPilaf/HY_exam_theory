@@ -171,16 +171,18 @@ func (r *ExamRepo) Update(ctx context.Context, exam *model.Exam) error {
 	return r.DB(ctx).Model(&model.Exam{}).
 		Where("exam_id = ? AND delete_at IS NULL", exam.ExamID).
 		Updates(map[string]any{
-			"title":          exam.Title,
-			"description":    exam.Description,
-			"paper_id":       exam.PaperID,
-			"paper_snapshot": exam.PaperSnapshot,
-			"access_mode":    exam.AccessMode,
-			"start_at":       exam.StartAt,
-			"end_at":         exam.EndAt,
-			"is_open":        exam.IsOpen,
-			"auto_open_done": exam.AutoOpenDone,
-			"update_at":      time.Now(),
+			"title":            exam.Title,
+			"description":      exam.Description,
+			"paper_id":         exam.PaperID,
+			"paper_snapshot":   exam.PaperSnapshot,
+			"access_mode":      exam.AccessMode,
+			"show_judge_mode":  exam.ShowJudgeMode,
+			"show_answer_mode": exam.ShowAnswerMode,
+			"start_at":         exam.StartAt,
+			"end_at":           exam.EndAt,
+			"is_open":          exam.IsOpen,
+			"auto_open_done":   exam.AutoOpenDone,
+			"update_at":        time.Now(),
 		}).Error
 }
 

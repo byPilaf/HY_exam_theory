@@ -21,19 +21,21 @@ func TestSelectPracticeBankQuestions(t *testing.T) {
 		})
 	}
 
-	// 1. 顺序模式截取前 3 题，且不改变原切片顺序
-	seq := selectPracticeBankQuestions(candidates, PracticeOrderSequence, 3)
-	if len(seq) != 3 {
-		t.Fatalf("顺序模式应返回 3 题，实际 %d", len(seq))
+	// 1. 指定题量截取且无重复
+	part := selectPracticeBankQuestions(candidates, 3)
+	if len(part) != 3 {
+		t.Fatalf("应返回 3 题，实际 %d", len(part))
 	}
-	for i := 0; i < 3; i++ {
-		if seq[i].QuestionID != candidates[i].QuestionID {
-			t.Fatalf("顺序模式第 %d 题顺序不一致", i)
+	seenPart := make(map[string]bool, 3)
+	for _, q := range part {
+		if seenPart[q.QuestionID] {
+			t.Fatalf("随机抽题出现重复题目 %s", q.QuestionID)
 		}
+		seenPart[q.QuestionID] = true
 	}
 
-	// 2. 随机模式传 0 表示返回全部（上限 200）
-	allRandom := selectPracticeBankQuestions(candidates, PracticeOrderRandom, 0)
+	// 2. 传 0 表示返回全部（上限 PracticeMaxQuestions=2000）
+	allRandom := selectPracticeBankQuestions(candidates, 0)
 	if len(allRandom) != 5 {
 		t.Fatalf("传 0 应返回全部 5 题，实际 %d", len(allRandom))
 	}
@@ -44,6 +46,16 @@ func TestSelectPracticeBankQuestions(t *testing.T) {
 		}
 		seen[q.QuestionID] = true
 	}
+
+	// 3. 候选超过上限 2000 题时，传 0 按上限 2000 截断
+	large := make([]model.Question, PracticeMaxQuestions+50)
+	for i := range large {
+		large[i] = model.Question{QuestionID: uuid.NewString(), Stem: "大题库题干"}
+	}
+	capped := selectPracticeBankQuestions(large, 0)
+	if len(capped) != PracticeMaxQuestions {
+		t.Fatalf("超过上限时应按 %d 题截断，实际 %d", PracticeMaxQuestions, len(capped))
+	}
 }
 
 func TestNormalizePracticeFilters(t *testing.T) {
@@ -51,8 +63,8 @@ func TestNormalizePracticeFilters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("合法题型不应报错: %v", err)
 	}
-	if len(types) != 2 || types[0] != theory.TypeSingle || types[1] != theory.TypeJudge {
-		t.Fatalf("题型去重结果异常: %+v", types)
+	if len(types) != 2 || types[0] != theory.TypeJudge || types[1] != theory.TypeSingle {
+		t.Fatalf("题型去重与升序归一化异常: %+v", types)
 	}
 
 	if _, err := normalizePracticeQuestionTypes([]int{99}); err == nil {
@@ -63,6 +75,37 @@ func TestNormalizePracticeFilters(t *testing.T) {
 	kids := normalizePracticeKnowledgeIDs([]string{"", " ", kid, kid, repo.UnclassifiedKnowledgeID})
 	if len(kids) != 2 || kids[0] != repo.UnclassifiedKnowledgeID || kids[1] != kid {
 		t.Fatalf("知识点去重与未分类归一化异常: %+v", kids)
+	}
+}
+
+func TestMatchBankPracticeConfig(t *testing.T) {
+	k1 := "11111111-1111-4111-8111-111111111111"
+	k2 := "22222222-2222-4222-8222-222222222222"
+
+	// 历史配置未排序且含空字符串，归一化后应与目标条件一致
+	raw := `{"question_types":[3,1,3],"knowledge_ids":["` + k2 + `","","` + k1 + `"],"order":"random","question_count":50}`
+	qTypes, _ := normalizePracticeQuestionTypes([]int{1, 3})
+	kIDs := normalizePracticeKnowledgeIDs([]string{k1, k2, repo.UnclassifiedKnowledgeID})
+
+	if !matchBankPracticeConfig(raw, qTypes, kIDs) {
+		t.Fatalf("相同筛选条件（顺序不同）应匹配成功")
+	}
+
+	// 题型不同不应匹配
+	diffTypes, _ := normalizePracticeQuestionTypes([]int{1, 2})
+	if matchBankPracticeConfig(raw, diffTypes, kIDs) {
+		t.Fatalf("题型不同不应匹配")
+	}
+
+	// 知识点不同不应匹配
+	diffKIDs := normalizePracticeKnowledgeIDs([]string{k1})
+	if matchBankPracticeConfig(raw, qTypes, diffKIDs) {
+		t.Fatalf("知识点不同不应匹配")
+	}
+
+	// 空筛选条件应与空 JSON 匹配
+	if !matchBankPracticeConfig(`{}`, []int{}, []string{}) {
+		t.Fatalf("空筛选条件应匹配空配置")
 	}
 }
 

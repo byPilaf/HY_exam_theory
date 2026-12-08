@@ -51,7 +51,7 @@ func (h *StudentPracticeHandler) Knowledge(c *gin.Context) {
 	OK(c, list)
 }
 
-// BankStart 按题型、知识点、顺序与题量发起一场题库练习。
+// BankStart 按题型、知识点与题量发起一场随机题库练习（同条件进行中默认复用，restart=true 时强制重开）。
 func (h *StudentPracticeHandler) BankStart(c *gin.Context) {
 	principal, ok := auth.GetPrincipal(c)
 	if !ok {

@@ -188,6 +188,8 @@ func InitSchemaComments(gormDB *gorm.DB) error {
 				"paper_snapshot":   "冻结的试卷与题目快照 JSON",
 				"entry_code":       "扫码入口唯一短码（支持刷新作废旧码）",
 				"access_mode":      "准入模式：whitelist 仅名单内 / open 扫码即考",
+				"show_judge_mode":  "交卷后逐题对错与得分展示策略：never 不展示 / immediate 交卷后立即展示 / after_end 考核结束或关闭后展示",
+				"show_answer_mode": "交卷后标准答案与解析展示策略：never 不展示 / immediate 交卷后立即展示 / after_end 考核结束或关闭后展示",
 				"start_at":         "考核开始时间（为空表示不限）",
 				"end_at":           "考核截止时间（为空表示不限）",
 				"is_open":          "是否开放答题（考务手动开关）",

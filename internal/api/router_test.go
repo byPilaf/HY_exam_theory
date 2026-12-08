@@ -125,3 +125,114 @@ func TestDecodeJSON_MaxBytesLimit(t *testing.T) {
 		t.Fatalf("超 2MB 请求体应返回明确大小限制提示，实际 %+v", env)
 	}
 }
+
+func TestRouter_WebStaticAndSPAFallback(t *testing.T) {
+	baseDir := t.TempDir()
+	webDir := filepath.Join(baseDir, "web")
+	assetsDir := filepath.Join(webDir, "assets")
+	debugDir := filepath.Join(baseDir, "debug")
+	uploadsDir := filepath.Join(baseDir, "uploads")
+	for _, dir := range []string{assetsDir, debugDir, uploadsDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("创建测试目录失败: %v", err)
+		}
+	}
+
+	const indexHTML = "<!doctype html><html><body>exam-theory-spa</body></html>"
+	const appJS = "console.log('exam-theory');"
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte(indexHTML), 0o600); err != nil {
+		t.Fatalf("写入 index.html 失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(assetsDir, "app.js"), []byte(appJS), 0o600); err != nil {
+		t.Fatalf("写入 app.js 失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(debugDir, "index.html"), []byte("debug-secret"), 0o600); err != nil {
+		t.Fatalf("写入 debug/index.html 失败: %v", err)
+	}
+
+	jwtAuth := auth.NewLocalJWTAuth("0123456789abcdef0123456789abcdef", 2)
+	cfg := &config.Config{
+		Mode: config.ModeStandalone,
+		Server: config.ServerConfig{
+			GinMode: "release",
+			WebDir:  webDir,
+		},
+		File: config.FileConfig{
+			StorageDir:   uploadsDir,
+			PublicPrefix: "/uploads",
+		},
+	}
+
+	engine := NewEngine(RouterDeps{
+		Config:        cfg,
+		Logger:        zap.NewNop(),
+		Authenticator: jwtAuth,
+		LocalJWT:      jwtAuth,
+	})
+
+	// 1. 根路径返回 index.html 且禁用缓存。
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "exam-theory-spa") {
+		t.Fatalf("GET / 应返回前端 index.html，实际 status=%d body=%q", w.Code, w.Body.String())
+	}
+	if w.Header().Get("Cache-Control") != "no-cache" {
+		t.Errorf("GET / 应设置 Cache-Control: no-cache，实际 %q", w.Header().Get("Cache-Control"))
+	}
+
+	// 2. 静态构建产物（如 JS）直接返回文件内容。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/app.js", nil))
+	if w.Code != http.StatusOK || w.Body.String() != appJS {
+		t.Fatalf("GET /assets/app.js 应返回静态脚本，实际 status=%d body=%q", w.Code, w.Body.String())
+	}
+
+	// 3. 扫码直考等前端 History 路由回退到 index.html。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/exam/join?entry_code=ABC123456789", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "exam-theory-spa") {
+		t.Fatalf("GET /exam/join 应回退返回 index.html，实际 status=%d body=%q", w.Code, w.Body.String())
+	}
+
+	// 4. 缺失的静态资源文件返回 404，不误返回 index.html。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/not-found.js", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("缺失的 JS 资源应返回 404，实际 %d", w.Code)
+	}
+
+	// 5. 未命中的 /api/* 路由返回 JSON 404，绝不返回 index.html。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/not-exists", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("未命中的 API 应返回 404，实际 %d", w.Code)
+	}
+	var env Envelope
+	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
+		t.Fatalf("未命中的 API 应返回 JSON 信封，实际 body=%q err=%v", w.Body.String(), err)
+	}
+	if env.Code != CodeFail {
+		t.Fatalf("未命中的 API 业务码应为 -1，实际 %+v", env)
+	}
+
+	// 6. release 模式下 /debug 不应回退到前端页，也不应暴露 static/debug。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/debug", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("release 模式下 GET /debug 应返回 404，实际 %d", w.Code)
+	}
+
+	// 7. 目录穿越尝试不能读取到 webDir 之外的文件。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/../debug/index.html", nil))
+	if strings.Contains(w.Body.String(), "debug-secret") {
+		t.Fatalf("目录穿越不应读取到 webDir 外部文件")
+	}
+
+	// 8. /uploads 下不存在的文件返回 404，不回退到 index.html。
+	w = httptest.NewRecorder()
+	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/uploads/missing.png", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("缺失的上传文件应返回 404，实际 %d", w.Code)
+	}
+}

@@ -68,6 +68,8 @@ type StudentExamItemDTO struct {
 	Description       string   `json:"description"`         // 考核说明/考场须知
 	EntryCode         string   `json:"entry_code"`          // 扫码入口短码
 	AccessMode        string   `json:"access_mode"`         // 准入模式：whitelist / open
+	ShowJudgeMode     string   `json:"show_judge_mode"`     // 交卷后逐题对错与得分展示策略：never / immediate / after_end
+	ShowAnswerMode    string   `json:"show_answer_mode"`    // 交卷后标准答案与解析展示策略：never / immediate / after_end
 	StartAt           string   `json:"start_at"`            // 考核开始时间（空表示不限）
 	EndAt             string   `json:"end_at"`              // 考核截止时间（空表示不限）
 	IsOpen            bool     `json:"is_open"`             // 是否开放答题
@@ -116,11 +118,11 @@ type AttemptQuestionDTO struct {
 	UserAnswer       *theory.UserAnswer `json:"user_answer"`        // 考生作答（未作答为 null）
 	Answered         bool               `json:"answered"`           // 是否已作答
 	AnswerAt         string             `json:"answer_at"`          // 最后作答时间
-	Answer           *theory.Answer     `json:"answer,omitempty"`   // 标准答案（交卷/作废后或管理端可见）
+	Answer           *theory.Answer     `json:"answer,omitempty"`   // 标准答案（受考核 show_answer_mode 策略控制；管理端始终可见）
 	AnswerText       string             `json:"answer_text,omitempty"`
-	Analysis         string             `json:"analysis,omitempty"`   // 题目解析（交卷/作废后或管理端可见）
-	IsCorrect        *bool              `json:"is_correct,omitempty"` // 是否答对（交卷后写入）
-	GotScore         *float64           `json:"got_score,omitempty"`  // 本题实得分（交卷后写入）
+	Analysis         string             `json:"analysis,omitempty"`   // 题目解析（受考核 show_answer_mode 策略控制；管理端始终可见）
+	IsCorrect        *bool              `json:"is_correct,omitempty"` // 是否答对（受考核 show_judge_mode 策略控制；管理端始终可见）
+	GotScore         *float64           `json:"got_score,omitempty"`  // 本题实得分（受考核 show_judge_mode 策略控制；管理端始终可见）
 }
 
 // AttemptDetailDTO 学员端答卷详情返回结构（含倒计时、进度统计与全部题目）。
@@ -135,7 +137,11 @@ type AttemptDetailDTO struct {
 	TotalScore       float64              `json:"total_score"`       // 本卷满分
 	QuestionCount    int                  `json:"question_count"`    // 题目总数
 	AnsweredCount    int                  `json:"answered_count"`    // 已作答题数
-	CorrectCount     int                  `json:"correct_count"`     // 答对题数（交卷后有效）
+	CorrectCount     int                  `json:"correct_count"`     // 答对题数（仅 show_judge=true 时统计，否则为 0）
+	ShowJudgeMode    string               `json:"show_judge_mode"`   // 本场考核的逐题对错与得分展示策略：never / immediate / after_end
+	ShowAnswerMode   string               `json:"show_answer_mode"`  // 本场考核的标准答案与解析展示策略：never / immediate / after_end
+	ShowJudge        bool                 `json:"show_judge"`        // 本次返回是否已展示逐题对错与每题得分
+	ShowAnswer       bool                 `json:"show_answer"`       // 本次返回是否已展示标准答案与题目解析
 	DurationSeconds  int                  `json:"duration_seconds"`  // 试卷规定时长（秒，0 表示不限时）
 	StartAt          string               `json:"start_at"`          // 开考时间
 	DeadlineAt       string               `json:"deadline_at"`       // 截止交卷时间（空表示不限时）
@@ -436,18 +442,27 @@ func (s *TheoryAttemptService) GetAttemptInfo(ctx context.Context, principal por
 		}
 	}
 
+	var exam *model.Exam
 	examTitle := ""
-	if exam, err := s.exams.GetByID(ctx, attempt.ExamID); err == nil {
-		examTitle = exam.Title
+	if loaded, err := s.exams.GetByID(ctx, attempt.ExamID); err == nil {
+		exam = loaded
+		examTitle = loaded.Title
 	}
 	qRows, err := s.attempts.ListQuestions(ctx, attempt.AttemptID)
 	if err != nil {
 		return nil, WrapBizError("查询答卷题目失败", err)
 	}
 
-	// 仅已交卷状态才允许向学员揭晓标准答案、解析与逐题判分；进行中与已作废均严格隐藏，防止作废重考泄题。
-	revealAnswer := attempt.Status == model.AttemptStatusSubmitted
-	return buildAttemptDetailDTO(*attempt, examTitle, qRows, revealAnswer, time.Now()), nil
+	now := time.Now()
+	showJudgeMode := model.RevealModeAfterEnd
+	showAnswerMode := model.RevealModeAfterEnd
+	if exam != nil {
+		showJudgeMode = normalizeRevealMode(exam.ShowJudgeMode)
+		showAnswerMode = normalizeRevealMode(exam.ShowAnswerMode)
+	}
+	// 仅已交卷状态才按考核配置策略决定是否向学员揭晓逐题对错/得分与标准答案/解析；进行中与已作废均严格隐藏。
+	showJudge, showAnswer := resolveAttemptRevealFlags(attempt.Status, exam, now)
+	return buildAttemptDetailDTO(*attempt, examTitle, qRows, showJudgeMode, showAnswerMode, showJudge, showAnswer, now), nil
 }
 
 // SaveAnswer 学员单题保存作答（支持断网重连后增量保存，复用 pkg/theory.NormalizeUserAnswer 校验）。
@@ -1035,6 +1050,8 @@ func buildStudentExamItem(exam model.Exam, p model.ExamParticipant, attempt *mod
 		Description:     exam.Description,
 		EntryCode:       exam.EntryCode,
 		AccessMode:      exam.AccessMode,
+		ShowJudgeMode:   normalizeRevealMode(exam.ShowJudgeMode),
+		ShowAnswerMode:  normalizeRevealMode(exam.ShowAnswerMode),
 		StartAt:         formatOptionalTimePtr(exam.StartAt),
 		EndAt:           formatOptionalTimePtr(exam.EndAt),
 		IsOpen:          exam.IsOpen,
@@ -1102,8 +1119,35 @@ func buildStudentExamItem(exam model.Exam, p model.ExamParticipant, attempt *mod
 	return item
 }
 
-// buildAttemptQuestionDTO 将答卷题目模型转换为 DTO；revealAnswer=false 时隐藏标准答案、解析与判分。
-func buildAttemptQuestionDTO(q model.AttemptQuestion, revealAnswer bool) AttemptQuestionDTO {
+// resolveAttemptRevealFlags 按答卷状态与考核场次配置，判定当前是否向学员展示逐题对错/得分与标准答案/解析。
+// 仅已交卷（status=2）可能展示；进行中与已作废一律隐藏。考核关闭（!is_open）或已过截止时间（end_at <= now）视为考核结束。
+func resolveAttemptRevealFlags(attemptStatus int16, exam *model.Exam, now time.Time) (showJudge bool, showAnswer bool) {
+	if attemptStatus != model.AttemptStatusSubmitted {
+		return false, false
+	}
+	if exam == nil {
+		return true, true
+	}
+	examEnded := !exam.IsOpen || (exam.EndAt != nil && !now.Before(*exam.EndAt))
+	return evalRevealMode(exam.ShowJudgeMode, examEnded), evalRevealMode(exam.ShowAnswerMode, examEnded)
+}
+
+// evalRevealMode 结合考核是否已结束，计算单个展示策略枚举对应的布尔结果。
+func evalRevealMode(mode string, examEnded bool) bool {
+	switch normalizeRevealMode(mode) {
+	case model.RevealModeNever:
+		return false
+	case model.RevealModeImmediate:
+		return true
+	case model.RevealModeAfterEnd:
+		return examEnded
+	default:
+		return examEnded
+	}
+}
+
+// buildAttemptQuestionDTO 将答卷题目模型转换为 DTO；按 showJudge 与 showAnswer 分别控制逐题对错/得分与标准答案/解析的下发。
+func buildAttemptQuestionDTO(q model.AttemptQuestion, showJudge, showAnswer bool) AttemptQuestionDTO {
 	options := make([]theory.Option, 0)
 	if strings.TrimSpace(q.QuestionOptions) != "" {
 		_ = json.Unmarshal([]byte(q.QuestionOptions), &options)
@@ -1141,7 +1185,11 @@ func buildAttemptQuestionDTO(q model.AttemptQuestion, revealAnswer bool) Attempt
 		Answered:         answered,
 		AnswerAt:         formatOptionalTimePtr(q.AnswerAt),
 	}
-	if revealAnswer {
+	if showJudge {
+		dto.IsCorrect = q.IsCorrect
+		dto.GotScore = q.GotScore
+	}
+	if showAnswer {
 		var ans theory.Answer
 		if strings.TrimSpace(q.QuestionAnswer) != "" {
 			_ = json.Unmarshal([]byte(q.QuestionAnswer), &ans)
@@ -1149,24 +1197,22 @@ func buildAttemptQuestionDTO(q model.AttemptQuestion, revealAnswer bool) Attempt
 		dto.Answer = &ans
 		dto.AnswerText = theory.AnswerText(qType, ans)
 		dto.Analysis = q.Analysis
-		dto.IsCorrect = q.IsCorrect
-		dto.GotScore = q.GotScore
 	}
 	return dto
 }
 
 // buildAttemptDetailDTO 组装答卷完整详情 DTO。
-func buildAttemptDetailDTO(attempt model.Attempt, examTitle string, qRows []model.AttemptQuestion, revealAnswer bool, now time.Time) *AttemptDetailDTO {
+func buildAttemptDetailDTO(attempt model.Attempt, examTitle string, qRows []model.AttemptQuestion, showJudgeMode, showAnswerMode string, showJudge, showAnswer bool, now time.Time) *AttemptDetailDTO {
 	summary := parseExamPaperSummary("", attempt.PaperSnapshot)
 	questions := make([]AttemptQuestionDTO, 0, len(qRows))
 	answeredCount := 0
 	correctCount := 0
 	for _, q := range qRows {
-		dto := buildAttemptQuestionDTO(q, revealAnswer)
+		dto := buildAttemptQuestionDTO(q, showJudge, showAnswer)
 		if dto.Answered {
 			answeredCount++
 		}
-		if revealAnswer && q.IsCorrect != nil && *q.IsCorrect {
+		if showJudge && q.IsCorrect != nil && *q.IsCorrect {
 			correctCount++
 		}
 		questions = append(questions, dto)
@@ -1183,6 +1229,10 @@ func buildAttemptDetailDTO(attempt model.Attempt, examTitle string, qRows []mode
 		QuestionCount:    len(questions),
 		AnsweredCount:    answeredCount,
 		CorrectCount:     correctCount,
+		ShowJudgeMode:    normalizeRevealMode(showJudgeMode),
+		ShowAnswerMode:   normalizeRevealMode(showAnswerMode),
+		ShowJudge:        showJudge,
+		ShowAnswer:       showAnswer,
 		DurationSeconds:  summary.DurationSeconds,
 		StartAt:          FormatTime(attempt.StartAt),
 		DeadlineAt:       formatOptionalTimePtr(attempt.DeadlineAt),

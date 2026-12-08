@@ -130,6 +130,34 @@ func (r *PracticeRepo) GetByIDForUpdate(ctx context.Context, practiceID string) 
 	return &p, nil
 }
 
+// LockUserRow 在事务内对指定用户主表记录加行锁，防止同一用户并发发起多场同条件题库练习。
+func (r *PracticeRepo) LockUserRow(ctx context.Context, userID string) error {
+	var ids []string
+	return r.DB(ctx).Model(&model.User{}).
+		Select("user_id").
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("user_id = ?", userID).
+		Find(&ids).Error
+}
+
+// ListRunningBankPractices 查询指定用户在指定题库与请求题量下全部进行中的题库练习（按创建时间倒序）。
+func (r *PracticeRepo) ListRunningBankPractices(ctx context.Context, userID, bankID string, requestedCount int, forUpdate bool) ([]model.Practice, error) {
+	q := r.DB(ctx).Model(&model.Practice{}).
+		Where(
+			"user_id = ? AND bank_id = ? AND practice_type = ? AND status = ? AND requested_count = ? AND delete_at IS NULL",
+			userID, bankID, model.PracticeTypeBank, model.PracticeStatusRunning, requestedCount,
+		).
+		Order("create_at DESC, practice_id DESC")
+	if forUpdate {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	list := make([]model.Practice, 0)
+	if err := q.Find(&list).Error; err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 // Create 新增理论练习主记录，自动补全 UUID 与时间戳。
 func (r *PracticeRepo) Create(ctx context.Context, p *model.Practice) error {
 	now := time.Now()

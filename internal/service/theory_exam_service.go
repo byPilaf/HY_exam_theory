@@ -79,14 +79,16 @@ func NewTheoryExamService(
 
 // ExamSaveInput 新增或编辑考核场次请求入参。
 type ExamSaveInput struct {
-	ExamID      string `json:"exam_id"`     // 考核场次 ID（编辑时必填）
-	Title       string `json:"title"`       // 考核名称（必填，不超过 120 字）
-	Description string `json:"description"` // 考核说明/考场须知（选填，不超过 1000 字）
-	PaperID     string `json:"paper_id"`    // 绑定的源试卷 ID（必填；已有有效答卷时不可更换）
-	AccessMode  string `json:"access_mode"` // 准入模式：whitelist（默认，仅名单内）/ open（扫码即考）
-	StartAt     string `json:"start_at"`    // 考核开始时间（YYYY-MM-DD HH:mm:ss，空表示不限）
-	EndAt       string `json:"end_at"`      // 考核截止时间（YYYY-MM-DD HH:mm:ss，空表示不限）
-	IsOpen      *bool  `json:"is_open"`     // 是否开放答题（新增默认 true，编辑不传则保持原值）
+	ExamID         string `json:"exam_id"`          // 考核场次 ID（编辑时必填）
+	Title          string `json:"title"`            // 考核名称（必填，不超过 120 字）
+	Description    string `json:"description"`      // 考核说明/考场须知（选填，不超过 1000 字）
+	PaperID        string `json:"paper_id"`         // 绑定的源试卷 ID（必填；已有有效答卷时不可更换）
+	AccessMode     string `json:"access_mode"`      // 准入模式：whitelist（默认，仅名单内）/ open（扫码即考）
+	ShowJudgeMode  string `json:"show_judge_mode"`  // 交卷后逐题对错与得分展示策略：after_end（默认，考核结束/关闭后）/ immediate（交卷后立即）/ never（不展示）
+	ShowAnswerMode string `json:"show_answer_mode"` // 交卷后标准答案与解析展示策略：after_end（默认，考核结束/关闭后）/ immediate（交卷后立即）/ never（不展示）
+	StartAt        string `json:"start_at"`         // 考核开始时间（YYYY-MM-DD HH:mm:ss，空表示不限）
+	EndAt          string `json:"end_at"`           // 考核截止时间（YYYY-MM-DD HH:mm:ss，空表示不限）
+	IsOpen         *bool  `json:"is_open"`          // 是否开放答题（新增默认 true，编辑不传则保持原值）
 }
 
 // ExamListInput 考核场次分页查询请求入参。
@@ -142,9 +144,13 @@ type ExamDTO struct {
 	QuestionCount    int                 `json:"question_count"`    // 冻结试卷题量
 	EntryCode        string              `json:"entry_code"`        // 扫码入口唯一短码
 	JoinPath         string              `json:"join_path"`         // 前端扫码直达相对路由（/#/exam/join/<entry_code>）
-	AccessMode       string              `json:"access_mode"`       // 准入模式：whitelist / open
-	AccessModeName   string              `json:"access_mode_name"`  // 准入模式中文名称
-	StartAt          string              `json:"start_at"`          // 开始时间（为空表示不限）
+	AccessMode         string              `json:"access_mode"`           // 准入模式：whitelist / open
+	AccessModeName     string              `json:"access_mode_name"`      // 准入模式中文名称
+	ShowJudgeMode      string              `json:"show_judge_mode"`       // 交卷后逐题对错与得分展示策略：never / immediate / after_end
+	ShowJudgeModeName  string              `json:"show_judge_mode_name"`  // 逐题对错与得分展示策略中文名称
+	ShowAnswerMode     string              `json:"show_answer_mode"`      // 交卷后标准答案与解析展示策略：never / immediate / after_end
+	ShowAnswerModeName string              `json:"show_answer_mode_name"` // 标准答案与解析展示策略中文名称
+	StartAt            string              `json:"start_at"`              // 开始时间（为空表示不限）
 	EndAt            string              `json:"end_at"`            // 截止时间（为空表示不限）
 	IsOpen           bool                `json:"is_open"`           // 是否开放答题
 	ParticipantCount int                 `json:"participant_count"` // 本场考生名单人数
@@ -200,17 +206,19 @@ func (s *TheoryExamService) CreateExam(ctx context.Context, in ExamSaveInput) (*
 		isOpen, autoOpenDone := resolveExamOpenOnCreate(validated.StartAt, validated.EndAt, validated.IsOpen, time.Now())
 
 		created = model.Exam{
-			ExamID:        uuid.NewString(),
-			Title:         validated.Title,
-			Description:   validated.Description,
-			PaperID:       validated.PaperID,
-			PaperSnapshot: snapshotJSON,
-			EntryCode:     entryCode,
-			AccessMode:    validated.AccessMode,
-			StartAt:       validated.StartAt,
-			EndAt:         validated.EndAt,
-			IsOpen:        isOpen,
-			AutoOpenDone:  autoOpenDone,
+			ExamID:         uuid.NewString(),
+			Title:          validated.Title,
+			Description:    validated.Description,
+			PaperID:        validated.PaperID,
+			PaperSnapshot:  snapshotJSON,
+			EntryCode:      entryCode,
+			AccessMode:     validated.AccessMode,
+			ShowJudgeMode:  validated.ShowJudgeMode,
+			ShowAnswerMode: validated.ShowAnswerMode,
+			StartAt:        validated.StartAt,
+			EndAt:          validated.EndAt,
+			IsOpen:         isOpen,
+			AutoOpenDone:   autoOpenDone,
 		}
 		if err := s.exams.Create(txCtx, &created); err != nil {
 			return WrapBizError("创建考核场次失败", err)
@@ -284,6 +292,16 @@ func (s *TheoryExamService) UpdateExam(ctx context.Context, in ExamSaveInput) (*
 		exam.PaperID = validated.PaperID
 		exam.PaperSnapshot = snapshotJSON
 		exam.AccessMode = validated.AccessMode
+		if validated.ShowJudgeMode != "" {
+			exam.ShowJudgeMode = validated.ShowJudgeMode
+		} else if strings.TrimSpace(exam.ShowJudgeMode) == "" {
+			exam.ShowJudgeMode = model.RevealModeAfterEnd
+		}
+		if validated.ShowAnswerMode != "" {
+			exam.ShowAnswerMode = validated.ShowAnswerMode
+		} else if strings.TrimSpace(exam.ShowAnswerMode) == "" {
+			exam.ShowAnswerMode = model.RevealModeAfterEnd
+		}
 		exam.StartAt = validated.StartAt
 		exam.EndAt = validated.EndAt
 		exam.IsOpen = isOpen
@@ -783,14 +801,16 @@ func (s *TheoryExamService) buildFrozenPaperSnapshot(ctx context.Context, paperI
 
 // validatedExamInput 校验并规范化后的考核保存参数。
 type validatedExamInput struct {
-	ExamID      string
-	Title       string
-	Description string
-	PaperID     string
-	AccessMode  string
-	StartAt     *time.Time
-	EndAt       *time.Time
-	IsOpen      *bool
+	ExamID         string
+	Title          string
+	Description    string
+	PaperID        string
+	AccessMode     string
+	ShowJudgeMode  string
+	ShowAnswerMode string
+	StartAt        *time.Time
+	EndAt          *time.Time
+	IsOpen         *bool
 }
 
 // validateExamSaveInput 校验考核场次基础参数与时间窗合法性。
@@ -821,6 +841,14 @@ func validateExamSaveInput(in ExamSaveInput, requireID bool) (*validatedExamInpu
 	if accessMode != model.AccessModeWhitelist && accessMode != model.AccessModeOpen {
 		return nil, NewBizError("准入模式不合法（仅支持 whitelist 或 open）")
 	}
+	showJudgeMode, err := validateRevealMode(in.ShowJudgeMode, "逐题对错与得分展示策略", !requireID)
+	if err != nil {
+		return nil, err
+	}
+	showAnswerMode, err := validateRevealMode(in.ShowAnswerMode, "标准答案与解析展示策略", !requireID)
+	if err != nil {
+		return nil, err
+	}
 	startAt, err := parseOptionalExamTime(in.StartAt, "考核开始时间")
 	if err != nil {
 		return nil, err
@@ -833,14 +861,16 @@ func validateExamSaveInput(in ExamSaveInput, requireID bool) (*validatedExamInpu
 		return nil, NewBizError("考核截止时间必须晚于开始时间")
 	}
 	return &validatedExamInput{
-		ExamID:      examID,
-		Title:       title,
-		Description: desc,
-		PaperID:     paperID,
-		AccessMode:  accessMode,
-		StartAt:     startAt,
-		EndAt:       endAt,
-		IsOpen:      in.IsOpen,
+		ExamID:         examID,
+		Title:          title,
+		Description:    desc,
+		PaperID:        paperID,
+		AccessMode:     accessMode,
+		ShowJudgeMode:  showJudgeMode,
+		ShowAnswerMode: showAnswerMode,
+		StartAt:        startAt,
+		EndAt:          endAt,
+		IsOpen:         in.IsOpen,
 	}, nil
 }
 
@@ -987,6 +1017,51 @@ func accessModeName(mode string) string {
 	}
 }
 
+// normalizeRevealMode 规范化展示策略枚举，空值默认回退到 after_end（考核结束后展示）。
+func normalizeRevealMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case model.RevealModeNever:
+		return model.RevealModeNever
+	case model.RevealModeImmediate:
+		return model.RevealModeImmediate
+	case model.RevealModeAfterEnd:
+		return model.RevealModeAfterEnd
+	default:
+		return model.RevealModeAfterEnd
+	}
+}
+
+// validateRevealMode 校验展示策略字段；defaultIfEmpty=true 时空串回退为 after_end，否则返回空串表示编辑时保持原值。
+func validateRevealMode(raw, fieldLabel string, defaultIfEmpty bool) (string, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	if mode == "" {
+		if defaultIfEmpty {
+			return model.RevealModeAfterEnd, nil
+		}
+		return "", nil
+	}
+	switch mode {
+	case model.RevealModeNever, model.RevealModeImmediate, model.RevealModeAfterEnd:
+		return mode, nil
+	default:
+		return "", NewBizError(fmt.Sprintf("%s不合法（仅支持 never、immediate 或 after_end）", fieldLabel))
+	}
+}
+
+// revealModeName 返回交卷后展示策略的中文名称。
+func revealModeName(mode string) string {
+	switch normalizeRevealMode(mode) {
+	case model.RevealModeNever:
+		return "不展示"
+	case model.RevealModeImmediate:
+		return "交卷后立即展示"
+	case model.RevealModeAfterEnd:
+		return "考核结束后展示"
+	default:
+		return "考核结束后展示"
+	}
+}
+
 // formatOptionalTimePtr 格式化可选时间指针，nil 返回空串。
 func formatOptionalTimePtr(t *time.Time) string {
 	if t == nil || t.IsZero() {
@@ -1041,11 +1116,15 @@ func toExamDTO(exam model.Exam, participantCount int, stats repo.ExamAttemptStat
 		TotalScore:       summary.TotalScore,
 		DurationSeconds:  summary.DurationSeconds,
 		QuestionCount:    summary.QuestionCount,
-		EntryCode:        exam.EntryCode,
-		JoinPath:         examJoinPath(exam.EntryCode),
-		AccessMode:       exam.AccessMode,
-		AccessModeName:   accessModeName(exam.AccessMode),
-		StartAt:          formatOptionalTimePtr(exam.StartAt),
+		EntryCode:          exam.EntryCode,
+		JoinPath:           examJoinPath(exam.EntryCode),
+		AccessMode:         exam.AccessMode,
+		AccessModeName:     accessModeName(exam.AccessMode),
+		ShowJudgeMode:      normalizeRevealMode(exam.ShowJudgeMode),
+		ShowJudgeModeName:  revealModeName(exam.ShowJudgeMode),
+		ShowAnswerMode:     normalizeRevealMode(exam.ShowAnswerMode),
+		ShowAnswerModeName: revealModeName(exam.ShowAnswerMode),
+		StartAt:            formatOptionalTimePtr(exam.StartAt),
 		EndAt:            formatOptionalTimePtr(exam.EndAt),
 		IsOpen:           exam.IsOpen,
 		ParticipantCount: participantCount,
