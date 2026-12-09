@@ -236,3 +236,34 @@ func TestRouter_WebStaticAndSPAFallback(t *testing.T) {
 		t.Fatalf("缺失的上传文件应返回 404，实际 %d", w.Code)
 	}
 }
+
+func TestRouter_CORSExposesRenewalHeaders(t *testing.T) {
+	jwtAuth := auth.NewLocalJWTAuth("0123456789abcdef0123456789abcdef", 24)
+	cfg := &config.Config{
+		Mode: config.ModeStandalone,
+		Server: config.ServerConfig{
+			GinMode: "test",
+		},
+		File: config.FileConfig{
+			StorageDir:   t.TempDir(),
+			PublicPrefix: "/uploads",
+		},
+	}
+
+	engine := NewEngine(RouterDeps{
+		Config:        cfg,
+		Logger:        zap.NewNop(),
+		Authenticator: jwtAuth,
+		LocalJWT:      jwtAuth,
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	req.Header.Set("Origin", "https://frontend.example.com")
+	w := httptest.NewRecorder()
+	engine.ServeHTTP(w, req)
+
+	exposed := w.Header().Get("Access-Control-Expose-Headers")
+	if !strings.Contains(exposed, auth.HeaderNewToken) || !strings.Contains(exposed, auth.HeaderNewTokenExpiresAt) {
+		t.Fatalf("CORS 应暴露静默续期响应头，实际 Access-Control-Expose-Headers=%q", exposed)
+	}
+}

@@ -56,7 +56,7 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 		AllowAllOrigins:  true,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "token"},
-		ExposeHeaders:    []string{"Content-Length", "Content-Disposition"},
+		ExposeHeaders:    []string{"Content-Length", "Content-Disposition", auth.HeaderNewToken, auth.HeaderNewTokenExpiresAt},
 		AllowCredentials: false,
 		MaxAge:           12 * time.Hour,
 	}))

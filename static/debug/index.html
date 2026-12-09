@@ -1464,6 +1464,11 @@ async function api(path, body = {}, isForm = false, method = 'POST') {
   let res, data;
   try {
     res = await fetch(path, { method, headers, body: fetchBody });
+    const renewedToken = res.headers.get('X-New-Token');
+    if (renewedToken) {
+      state.token = renewedToken;
+      localStorage.setItem('et_token', renewedToken);
+    }
     data = await res.json();
   } catch (e) {
     pushLog(method, path, isForm ? '[FormData]' : body, { network_error: String(e) }, 0, performance.now() - t0);

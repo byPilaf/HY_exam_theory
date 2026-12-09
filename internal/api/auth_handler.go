@@ -153,5 +153,8 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		HandleServiceError(c, err)
 		return
 	}
+	// 改密后账号 TokenVersion 已递增，清除本次请求可能写入的旧版本静默续期响应头。
+	c.Writer.Header().Del(auth.HeaderNewToken)
+	c.Writer.Header().Del(auth.HeaderNewTokenExpiresAt)
 	OK(c, gin.H{"updated": true})
 }

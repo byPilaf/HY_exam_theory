@@ -31,6 +31,8 @@ database:
 auth:
   jwt_secret: "change-me-in-production-exam-theory-secret"
   jwt_expire_hours: 24
+  jwt_renew_window_hours: 4 # 剩余有效期 <= 该小时数时在响应头 X-New-Token 静默续期（负数可关闭）
+  jwt_max_session_hours: 168 # 单次登录最长连续续期上限（小时，默认 7 天；负数不限制）
   # 默认初始化超级管理员（仅当系统无任何管理员时创建）
   init_admin_account: "admin"
   init_admin_password: "pms123456"

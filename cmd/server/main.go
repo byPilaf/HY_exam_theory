@@ -76,6 +76,10 @@ func main() {
 	attemptRepo := repo.NewAttemptRepo(gormDB)
 	practiceRepo := repo.NewPracticeRepo(gormDB)
 	localJWT := auth.NewLocalJWTAuth(cfg.Auth.JWTSecret, cfg.Auth.JWTExpireHours)
+	localJWT.SetRenewPolicy(
+		time.Duration(cfg.Auth.JWTRenewWindowHours)*time.Hour,
+		time.Duration(cfg.Auth.JWTMaxSessionHours)*time.Hour,
+	)
 	localJWT.SetValidator(func(ctx context.Context, p port.Principal, tokenVersion int) (*port.Principal, error) {
 		user, err := userRepo.GetByID(ctx, p.UserID)
 		if err != nil {

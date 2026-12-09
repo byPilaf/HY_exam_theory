@@ -68,6 +68,12 @@ database:
 	if cfg.DebugPageEnabled() {
 		t.Errorf("非 dev 配置名不应开启 debug 页")
 	}
+	if cfg.Auth.JWTRenewWindowHours != 4 {
+		t.Errorf("默认静默续期窗口应为 4 小时，实际 %d", cfg.Auth.JWTRenewWindowHours)
+	}
+	if cfg.Auth.JWTMaxSessionHours != 168 {
+		t.Errorf("默认最大连续会话时长应为 168 小时，实际 %d", cfg.Auth.JWTMaxSessionHours)
+	}
 }
 
 func TestConfigSecurityHelpers(t *testing.T) {

@@ -777,15 +777,16 @@ for _, q := range qRows {
 
 ## 第 16 章：JWT 令牌版本实时吊销与生产安全防线
 
-> 核心源码：`internal/auth/jwt.go`、`cmd/server/main.go`、`internal/repo/user_repo.go`、`internal/api/response.go`
+> 核心源码：`internal/auth/jwt.go`、`cmd/server/main.go`、`internal/repo/user_repo.go`、`internal/api/auth_handler.go`、`internal/api/router.go`、`internal/api/response.go`
 
-### 16.1 纯无状态 JWT 的三大线上安全坑
+### 16.1 纯无状态 JWT 的四大线上安全与体验坑
 
 1. **停用/删号/降权/改密不生效**：纯无状态 JWT 只看签名和 `exp`，管理员把涉事账号停用或把 `admin` 降级为 `examinee` 后，对方手里的旧 Token 在 24 小时有效期内依然能正常调用所有管理接口；
 2. **弱密钥与算法混淆**：空密钥或默认占位密钥在生产环境未阻断启动，或验签时未收紧至单一算法（如仅允许 `HS256`）；
-3. **生产响应直出底层错误**：把 `dbErr.Error()` 直接塞进 JSON 响应的 `error` 字段，线上会把表名、列名、约束名暴露给攻击者，却没在服务端写结构化日志。
+3. **生产响应直出底层错误**：把 `dbErr.Error()` 直接塞进 JSON 响应的 `error` 字段，线上会把表名、列名、约束名暴露给攻击者，却没在服务端写结构化日志；
+4. **考试中途掉登录 vs 无限制续命**：固定有效期容易让临近过期开考的考生在交卷时突然 `code = -2`；而如果草率做滑动续期，又会踩中「泄露 Token 无限续命」「跨域前端读不到自定义响应头」「改密请求反而回吐旧版本新 Token」三个经典坑。
 
-### 16.2 本项目正解：`token_version` 递增 + 可选校验钩子 + 生产脱敏
+### 16.2 本项目正解：`token_version` 递增 + 响应头有界静默续期 + 生产脱敏
 
 1. **轻量令牌版本号（`exam_theory_user.token_version`）**：
    - 登录签发 JWT 时写入当前 `ver: user.TokenVersion`；
@@ -796,6 +797,10 @@ for _, q := range qRows {
    - 验签显式指定 `jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()})`。
 3. **日志与脱敏分离**：
    - API 中间件注入 Zap 日志器与 `hideErrorDetail`（`release` 模式为 `true`）：遇到底层 `err != nil` 先写 Zap 结构化日志，响应体中 `release` 模式将 `Envelope.Error` 置空，兼顾研发期排障与生产期防信息泄露。
+4. **响应头有界静默续期（零 Redis 滑动过期）**：
+   - **触发条件**：在 `LocalJWTAuth.Authenticate` 验签与 `PrincipalValidator` 全部通过后执行 `tryRenew`；当剩余有效期 `<= renewWindow`（默认 4h，配置超过 `ttl/2` 时自动收窄防每次请求都换发）时，用最新 `Principal` 与当前 `TokenVersion` 签发新 JWT，写入响应头 `X-New-Token` 与 `X-New-Token-Expires-At`；
+   - **绝对上限防无限续命**：Claims 携带首次登录时间 `auth_time`，续期后的过期时间按 `min(now + ttl, auth_time + maxSession)`（默认 7 天）截断，一旦触达上限便不再续期，强制重新登录；
+   - **CORS 暴露与改密清除**：CORS 的 `ExposeHeaders` 显式暴露 `X-New-Token` 和 `X-New-Token-Expires-At`，否则跨域场景下浏览器 JS 读不到；`ChangePassword` 在改密成功递增 `token_version` 后主动 `c.Writer.Header().Del(...)` 清除本次请求可能写入的旧版本续期头，避免前端拿失效新 Token 覆盖本地凭证。
 
 ---
 
@@ -847,7 +852,7 @@ for _, q := range qRows {
 | **跨库随机抽样与高并发随机源** | 确定性 SQL + `crypto/rand` 播种独立 `math/rand` 应用层洗牌 | `ORDER BY RANDOM()/RAND()` 方言分裂或 `UnixNano` 撞种子 |
 | **中小规模树形结构管理** | 内存 BFS（带 `visited`）+ 祖先链防成环 + 改名同事务同步冗余 | 强依赖 `WITH RECURSIVE` 跨库踩坑或遗漏成环校验 |
 | **答题中/作废防抓包泄题** | 服务端仅在 `Submitted` 传 `reveal=true` + JSON `omitempty` 裁剪 | 后端全量返回或写成 `status != Running` 导致作废重考泄题 |
-| **JWT 吊销与生产安全** | `token_version` 递增 + 实时校验钩子 + 强密钥启动门禁 + 生产隐藏 `error` | 纯无状态 JWT 停用/改密仍有效，或线上响应直出 SQL 错误 |
+| **JWT 吊销、续期与生产安全** | `token_version` 递增 + 实时校验钩子 + 响应头有界静默续期（`auth_time` 上限 + CORS 暴露 + 改密清头）+ 强密钥门禁 | 纯无状态 JWT 改密/停用仍有效，或滑动续期无上限/未暴露 CORS 头/改密回吐旧版本 Token |
 | **高并发开考与后台扫表** | 事务外预抽题只锁个人行；后台协程 `recover()` + 游标分批排空 + `WaitGroup` 退场 | 整场共享单行锁串行超时，或固定 `LIMIT` 被单条毒丸永久卡死 |
 | **跨库模糊查询与 DSN 连接** | 统一 `LIKE ? ESCAPE '!'` 转义 `%`/`_`/`!`；DSN 参数值逐项转义加引号 | 搜 `%`/`_` 匹配全表，或密码含空格/引号连库失败 |
 | **Excel 导入导出健壮性** | 导入限制解压体积与行数 + 分片 `IN` 查重；导出消毒 `= + - @` 防公式注入 | Zip 炸弹/超大 `IN` 打垮服务，或单元格公式注入 |

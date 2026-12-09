@@ -62,11 +62,13 @@ type DatabaseConfig struct {
 
 // AuthConfig JWT 签发与初始管理员配置。
 type AuthConfig struct {
-	JWTSecret         string `mapstructure:"jwt_secret"`          // JWT HS256 签名密钥
-	JWTExpireHours    int    `mapstructure:"jwt_expire_hours"`    // JWT 有效期（小时）
-	InitAdminAccount  string `mapstructure:"init_admin_account"`  // 首次启动初始化管理员账号
-	InitAdminPassword string `mapstructure:"init_admin_password"` // 首次启动初始化管理员密码
-	InitAdminName     string `mapstructure:"init_admin_name"`     // 首次启动初始化管理员姓名
+	JWTSecret           string `mapstructure:"jwt_secret"`             // JWT HS256 签名密钥
+	JWTExpireHours      int    `mapstructure:"jwt_expire_hours"`       // JWT 有效期（小时）
+	JWTRenewWindowHours int    `mapstructure:"jwt_renew_window_hours"` // 响应头静默续期触发窗口（小时，剩余有效期 <= 该值时下发新 Token；0 使用默认 4，负数关闭续期）
+	JWTMaxSessionHours  int    `mapstructure:"jwt_max_session_hours"`  // 单次登录会话最长连续续期上限（小时，从首次登录起算；0 使用默认 168 即 7 天，负数不限制）
+	InitAdminAccount    string `mapstructure:"init_admin_account"`     // 首次启动初始化管理员账号
+	InitAdminPassword   string `mapstructure:"init_admin_password"`    // 首次启动初始化管理员密码
+	InitAdminName       string `mapstructure:"init_admin_name"`        // 首次启动初始化管理员姓名
 }
 
 // IsEmptyJWTSecret 判断当前 JWT 密钥是否为空。
@@ -177,6 +179,12 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Auth.JWTExpireHours <= 0 {
 		c.Auth.JWTExpireHours = 24
+	}
+	if c.Auth.JWTRenewWindowHours == 0 {
+		c.Auth.JWTRenewWindowHours = 4
+	}
+	if c.Auth.JWTMaxSessionHours == 0 {
+		c.Auth.JWTMaxSessionHours = 168
 	}
 	if c.File.StorageDir == "" {
 		c.File.StorageDir = "./storage/uploads"
