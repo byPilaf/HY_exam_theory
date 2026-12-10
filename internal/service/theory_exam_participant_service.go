@@ -10,7 +10,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"github.com/xuri/excelize/v2"
 	"gorm.io/gorm"
 )
@@ -188,7 +188,7 @@ func (s *TheoryExamService) AddParticipants(ctx context.Context, in ExamParticip
 				userCode = idNo
 			}
 			candidates = append(candidates, model.ExamParticipant{
-				ParticipantID: uuid.NewString(),
+				ParticipantID: idgen.New(),
 				ExamID:        examID,
 				UserID:        u.UserID,
 				IdentityNo:    idNo,
@@ -254,7 +254,7 @@ func (s *TheoryExamService) AddParticipants(ctx context.Context, in ExamParticip
 				userCode = idNo
 			}
 			candidates = append(candidates, model.ExamParticipant{
-				ParticipantID: uuid.NewString(),
+				ParticipantID: idgen.New(),
 				ExamID:        examID,
 				UserID:        userID,
 				IdentityNo:    idNo,
@@ -457,7 +457,7 @@ func (s *TheoryExamService) ImportParticipantsFromExcel(ctx context.Context, exa
 			userCode = item.identityNo
 		}
 		candidates = append(candidates, model.ExamParticipant{
-			ParticipantID: uuid.NewString(),
+			ParticipantID: idgen.New(),
 			ExamID:        examID,
 			UserID:        userID,
 			IdentityNo:    item.identityNo,

@@ -8,7 +8,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -36,30 +36,30 @@ type RecordListFilter struct {
 
 // AttemptRecordRow 答卷记录联查视图（仅联查 exam_theory_* 自有表，完全解耦外部人员表）。
 type AttemptRecordRow struct {
-	AttemptID      string     `gorm:"column:attempt_id"`
-	ExamID         string     `gorm:"column:exam_id"`
-	ExamTitle      string     `gorm:"column:exam_title"`
-	ParticipantID  string     `gorm:"column:participant_id"`
-	UserID         string     `gorm:"column:user_id"`
-	UserName       string     `gorm:"column:user_name"`
-	IdentityNo     string     `gorm:"column:identity_no"`
-	UserCode       string     `gorm:"column:user_code"`
-	DeptName       string     `gorm:"column:dept_name"`
-	Status         int16      `gorm:"column:status"`
-	PaperSnapshot  string     `gorm:"column:paper_snapshot"`
-	TotalScore     float64    `gorm:"column:total_score"`
-	QuestionCount  int        `gorm:"column:question_count"`
-	StartAt        time.Time  `gorm:"column:start_at"`
-	DeadlineAt     *time.Time `gorm:"column:deadline_at"`
-	SubmitAt       *time.Time `gorm:"column:submit_at"`
-	SubmitType     int16      `gorm:"column:submit_type"`
-	Score          *float64   `gorm:"column:score"`
-	LevelCode      string     `gorm:"column:level_code"`
-	VoidReason     string     `gorm:"column:void_reason"`
-	VoidUser       string     `gorm:"column:void_user"`
-	VoidAt         *time.Time `gorm:"column:void_at"`
-	CreateAt       time.Time  `gorm:"column:create_at"`
-	UpdateAt       time.Time  `gorm:"column:update_at"`
+	AttemptID     string     `gorm:"column:attempt_id"`
+	ExamID        string     `gorm:"column:exam_id"`
+	ExamTitle     string     `gorm:"column:exam_title"`
+	ParticipantID string     `gorm:"column:participant_id"`
+	UserID        string     `gorm:"column:user_id"`
+	UserName      string     `gorm:"column:user_name"`
+	IdentityNo    string     `gorm:"column:identity_no"`
+	UserCode      string     `gorm:"column:user_code"`
+	DeptName      string     `gorm:"column:dept_name"`
+	Status        int16      `gorm:"column:status"`
+	PaperSnapshot string     `gorm:"column:paper_snapshot"`
+	TotalScore    float64    `gorm:"column:total_score"`
+	QuestionCount int        `gorm:"column:question_count"`
+	StartAt       time.Time  `gorm:"column:start_at"`
+	DeadlineAt    *time.Time `gorm:"column:deadline_at"`
+	SubmitAt      *time.Time `gorm:"column:submit_at"`
+	SubmitType    int16      `gorm:"column:submit_type"`
+	Score         *float64   `gorm:"column:score"`
+	LevelCode     string     `gorm:"column:level_code"`
+	VoidReason    string     `gorm:"column:void_reason"`
+	VoidUser      string     `gorm:"column:void_user"`
+	VoidAt        *time.Time `gorm:"column:void_at"`
+	CreateAt      time.Time  `gorm:"column:create_at"`
+	UpdateAt      time.Time  `gorm:"column:update_at"`
 }
 
 // QuestionGradePatch 单道答卷题目的判分结果（用于按分组批量更新）。
@@ -146,7 +146,7 @@ func (r *AttemptRepo) MapLatestByParticipants(ctx context.Context, participantID
 func (r *AttemptRepo) Create(ctx context.Context, attempt *model.Attempt) error {
 	now := time.Now()
 	if attempt.AttemptID == "" {
-		attempt.AttemptID = uuid.NewString()
+		attempt.AttemptID = idgen.New()
 	}
 	if attempt.StartAt.IsZero() {
 		attempt.StartAt = now
@@ -168,7 +168,7 @@ func (r *AttemptRepo) CreateQuestionsBatch(ctx context.Context, items []model.At
 	}
 	for i := range items {
 		if items[i].ID == "" {
-			items[i].ID = uuid.NewString()
+			items[i].ID = idgen.New()
 		}
 	}
 	return r.DB(ctx).CreateInBatches(items, batchSize).Error

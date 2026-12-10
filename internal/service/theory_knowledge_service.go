@@ -8,7 +8,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 )
 
 // ---------- 知识点 DTO 与入参 ----------
@@ -97,7 +97,7 @@ func (s *TheoryBankService) CreateKnowledge(ctx context.Context, in KnowledgeSav
 			}
 		}
 		created = model.Knowledge{
-			KnowledgeID:   uuid.NewString(),
+			KnowledgeID:   idgen.New(),
 			BankID:        bankID,
 			KnowledgeName: name,
 			KnowledgeSort: sortVal,

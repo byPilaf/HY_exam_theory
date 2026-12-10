@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"exam-theory/internal/db"
+	"exam-theory/internal/idgen"
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
@@ -113,37 +114,37 @@ type ExamQRCodeInput struct {
 
 // ExamPaperSummaryDTO 考核内冻结试卷的摘要信息（来自 paper_snapshot）。
 type ExamPaperSummaryDTO struct {
-	PaperID              string  `json:"paper_id"`               // 源试卷 ID
-	PaperName            string  `json:"paper_name"`             // 冻结的试卷名称
-	PaperDetail          string  `json:"paper_detail"`           // 冻结的试卷说明
-	BankID               string  `json:"bank_id"`                // 来源题库 ID
-	TotalScore           float64 `json:"total_score"`            // 满分分值
-	GradeScale           int     `json:"grade_scale"`            // 评定制代码（4 四级制 / 2 两级制）
-	GradeScaleName       string  `json:"grade_scale_name"`       // 评定制中文名称
-	ExcellentScore       float64 `json:"excellent_score"`        // 优秀分数线
-	GoodScore            float64 `json:"good_score"`             // 良好分数线
-	PassScore            float64 `json:"pass_score"`             // 及格/合格分数线
-	DurationSeconds      int     `json:"duration_seconds"`       // 答题时长（秒，0 表示不限时）
-	PaperMode            int     `json:"paper_mode"`             // 组卷模式代码（1 固定卷 / 2 随机卷）
-	PaperModeName        string  `json:"paper_mode_name"`        // 组卷模式中文名称
-	QuestionCount        int     `json:"question_count"`         // 单份试卷题量
-	FrozenQuestionCount  int     `json:"frozen_question_count"`  // 冻结题池中的题目总数
+	PaperID             string  `json:"paper_id"`              // 源试卷 ID
+	PaperName           string  `json:"paper_name"`            // 冻结的试卷名称
+	PaperDetail         string  `json:"paper_detail"`          // 冻结的试卷说明
+	BankID              string  `json:"bank_id"`               // 来源题库 ID
+	TotalScore          float64 `json:"total_score"`           // 满分分值
+	GradeScale          int     `json:"grade_scale"`           // 评定制代码（4 四级制 / 2 两级制）
+	GradeScaleName      string  `json:"grade_scale_name"`      // 评定制中文名称
+	ExcellentScore      float64 `json:"excellent_score"`       // 优秀分数线
+	GoodScore           float64 `json:"good_score"`            // 良好分数线
+	PassScore           float64 `json:"pass_score"`            // 及格/合格分数线
+	DurationSeconds     int     `json:"duration_seconds"`      // 答题时长（秒，0 表示不限时）
+	PaperMode           int     `json:"paper_mode"`            // 组卷模式代码（1 固定卷 / 2 随机卷）
+	PaperModeName       string  `json:"paper_mode_name"`       // 组卷模式中文名称
+	QuestionCount       int     `json:"question_count"`        // 单份试卷题量
+	FrozenQuestionCount int     `json:"frozen_question_count"` // 冻结题池中的题目总数
 }
 
 // ExamDTO 考核场次列表与详情返回结构。
 type ExamDTO struct {
-	ExamID           string              `json:"exam_id"`           // 考核场次主键 UUID
-	Title            string              `json:"title"`             // 考核名称
-	Description      string              `json:"description"`       // 考核说明
-	PaperID          string              `json:"paper_id"`          // 绑定的源试卷 ID
-	PaperName        string              `json:"paper_name"`        // 冻结试卷名称（便捷展示字段）
-	PaperMode        int                 `json:"paper_mode"`        // 冻结试卷组卷模式
-	PaperModeName    string              `json:"paper_mode_name"`   // 冻结试卷组卷模式中文名
-	TotalScore       float64             `json:"total_score"`       // 冻结试卷满分
-	DurationSeconds  int                 `json:"duration_seconds"`  // 冻结试卷时长（秒）
-	QuestionCount    int                 `json:"question_count"`    // 冻结试卷题量
-	EntryCode        string              `json:"entry_code"`        // 扫码入口唯一短码
-	JoinPath         string              `json:"join_path"`         // 前端扫码直达相对路由（/#/exam/join/<entry_code>）
+	ExamID             string              `json:"exam_id"`               // 考核场次主键 UUID
+	Title              string              `json:"title"`                 // 考核名称
+	Description        string              `json:"description"`           // 考核说明
+	PaperID            string              `json:"paper_id"`              // 绑定的源试卷 ID
+	PaperName          string              `json:"paper_name"`            // 冻结试卷名称（便捷展示字段）
+	PaperMode          int                 `json:"paper_mode"`            // 冻结试卷组卷模式
+	PaperModeName      string              `json:"paper_mode_name"`       // 冻结试卷组卷模式中文名
+	TotalScore         float64             `json:"total_score"`           // 冻结试卷满分
+	DurationSeconds    int                 `json:"duration_seconds"`      // 冻结试卷时长（秒）
+	QuestionCount      int                 `json:"question_count"`        // 冻结试卷题量
+	EntryCode          string              `json:"entry_code"`            // 扫码入口唯一短码
+	JoinPath           string              `json:"join_path"`             // 前端扫码直达相对路由（/#/exam/join/<entry_code>）
 	AccessMode         string              `json:"access_mode"`           // 准入模式：whitelist / open
 	AccessModeName     string              `json:"access_mode_name"`      // 准入模式中文名称
 	ShowJudgeMode      string              `json:"show_judge_mode"`       // 交卷后逐题对错与得分展示策略：never / immediate / after_end
@@ -151,15 +152,15 @@ type ExamDTO struct {
 	ShowAnswerMode     string              `json:"show_answer_mode"`      // 交卷后标准答案与解析展示策略：never / immediate / after_end
 	ShowAnswerModeName string              `json:"show_answer_mode_name"` // 标准答案与解析展示策略中文名称
 	StartAt            string              `json:"start_at"`              // 开始时间（为空表示不限）
-	EndAt            string              `json:"end_at"`            // 截止时间（为空表示不限）
-	IsOpen           bool                `json:"is_open"`           // 是否开放答题
-	ParticipantCount int                 `json:"participant_count"` // 本场考生名单人数
-	RunningCount     int                 `json:"running_count"`     // 进行中答卷数
-	SubmittedCount   int                 `json:"submitted_count"`   // 已交卷答卷数
-	CanChangePaper   bool                `json:"can_change_paper"`  // 当前是否允许更换试卷/删除（无进行中与已交卷答卷）
-	PaperSummary     ExamPaperSummaryDTO `json:"paper_summary"`     // 冻结试卷完整摘要
-	CreateAt         string              `json:"create_at"`         // 创建时间
-	UpdateAt         string              `json:"update_at"`         // 更新时间
+	EndAt              string              `json:"end_at"`                // 截止时间（为空表示不限）
+	IsOpen             bool                `json:"is_open"`               // 是否开放答题
+	ParticipantCount   int                 `json:"participant_count"`     // 本场考生名单人数
+	RunningCount       int                 `json:"running_count"`         // 进行中答卷数
+	SubmittedCount     int                 `json:"submitted_count"`       // 已交卷答卷数
+	CanChangePaper     bool                `json:"can_change_paper"`      // 当前是否允许更换试卷/删除（无进行中与已交卷答卷）
+	PaperSummary       ExamPaperSummaryDTO `json:"paper_summary"`         // 冻结试卷完整摘要
+	CreateAt           string              `json:"create_at"`             // 创建时间
+	UpdateAt           string              `json:"update_at"`             // 更新时间
 }
 
 // ExamQRCodeDTO 考核扫码二维码返回结构。
@@ -206,7 +207,7 @@ func (s *TheoryExamService) CreateExam(ctx context.Context, in ExamSaveInput) (*
 		isOpen, autoOpenDone := resolveExamOpenOnCreate(validated.StartAt, validated.EndAt, validated.IsOpen, time.Now())
 
 		created = model.Exam{
-			ExamID:         uuid.NewString(),
+			ExamID:         idgen.New(),
 			Title:          validated.Title,
 			Description:    validated.Description,
 			PaperID:        validated.PaperID,
@@ -1106,16 +1107,16 @@ func parseExamPaperSummary(paperID, snapshot string) ExamPaperSummaryDTO {
 func toExamDTO(exam model.Exam, participantCount int, stats repo.ExamAttemptStats) ExamDTO {
 	summary := parseExamPaperSummary(exam.PaperID, exam.PaperSnapshot)
 	return ExamDTO{
-		ExamID:           exam.ExamID,
-		Title:            exam.Title,
-		Description:      exam.Description,
-		PaperID:          exam.PaperID,
-		PaperName:        summary.PaperName,
-		PaperMode:        summary.PaperMode,
-		PaperModeName:    summary.PaperModeName,
-		TotalScore:       summary.TotalScore,
-		DurationSeconds:  summary.DurationSeconds,
-		QuestionCount:    summary.QuestionCount,
+		ExamID:             exam.ExamID,
+		Title:              exam.Title,
+		Description:        exam.Description,
+		PaperID:            exam.PaperID,
+		PaperName:          summary.PaperName,
+		PaperMode:          summary.PaperMode,
+		PaperModeName:      summary.PaperModeName,
+		TotalScore:         summary.TotalScore,
+		DurationSeconds:    summary.DurationSeconds,
+		QuestionCount:      summary.QuestionCount,
 		EntryCode:          exam.EntryCode,
 		JoinPath:           examJoinPath(exam.EntryCode),
 		AccessMode:         exam.AccessMode,
@@ -1125,14 +1126,14 @@ func toExamDTO(exam model.Exam, participantCount int, stats repo.ExamAttemptStat
 		ShowAnswerMode:     normalizeRevealMode(exam.ShowAnswerMode),
 		ShowAnswerModeName: revealModeName(exam.ShowAnswerMode),
 		StartAt:            formatOptionalTimePtr(exam.StartAt),
-		EndAt:            formatOptionalTimePtr(exam.EndAt),
-		IsOpen:           exam.IsOpen,
-		ParticipantCount: participantCount,
-		RunningCount:     stats.RunningCount,
-		SubmittedCount:   stats.SubmittedCount,
-		CanChangePaper:   stats.RunningCount == 0 && stats.SubmittedCount == 0,
-		PaperSummary:     summary,
-		CreateAt:         FormatTime(exam.CreateAt),
-		UpdateAt:         FormatTime(exam.UpdateAt),
+		EndAt:              formatOptionalTimePtr(exam.EndAt),
+		IsOpen:             exam.IsOpen,
+		ParticipantCount:   participantCount,
+		RunningCount:       stats.RunningCount,
+		SubmittedCount:     stats.SubmittedCount,
+		CanChangePaper:     stats.RunningCount == 0 && stats.SubmittedCount == 0,
+		PaperSummary:       summary,
+		CreateAt:           FormatTime(exam.CreateAt),
+		UpdateAt:           FormatTime(exam.UpdateAt),
 	}
 }

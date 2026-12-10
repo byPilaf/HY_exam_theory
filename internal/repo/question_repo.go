@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 )
 
@@ -172,7 +172,7 @@ func (r *QuestionRepo) List(ctx context.Context, filter QuestionListFilter) (*Pa
 func (r *QuestionRepo) Create(ctx context.Context, q *model.Question) error {
 	now := time.Now()
 	if q.QuestionID == "" {
-		q.QuestionID = uuid.NewString()
+		q.QuestionID = idgen.New()
 	}
 	if q.CreateAt.IsZero() {
 		q.CreateAt = now
@@ -191,7 +191,7 @@ func (r *QuestionRepo) CreateBatch(ctx context.Context, list []model.Question) e
 	now := time.Now()
 	for i := range list {
 		if list[i].QuestionID == "" {
-			list[i].QuestionID = uuid.NewString()
+			list[i].QuestionID = idgen.New()
 		}
 		if list[i].CreateAt.IsZero() {
 			list[i].CreateAt = now

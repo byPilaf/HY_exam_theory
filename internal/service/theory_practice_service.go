@@ -15,7 +15,7 @@ import (
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 )
 
@@ -155,26 +155,26 @@ type PracticeKnowledgeOptionDTO struct {
 // PracticeQuestionDTO 练习详情中的单道题目结构。
 // 进行中的模拟练习、以及题库练习尚未作答的题目，绝不返回标准答案、解析与判分字段。
 type PracticeQuestionDTO struct {
-	ID               string             `json:"id"`                   // 练习题目主键 UUID
-	QuestionID       string             `json:"question_id"`          // 来源试题 ID
-	Sort             int                `json:"sort"`                 // 题号顺序（从 1 开始）
-	QuestionType     int                `json:"question_type"`        // 题型代码
-	QuestionTypeName string             `json:"question_type_name"`   // 题型中文名称
-	KnowledgeName    string             `json:"knowledge_name"`       // 知识点名称
-	Stem             string             `json:"stem"`                 // 题干内容
-	ImageFileID      *string            `json:"image_file_id"`        // 题图文件 ID
-	ImagePath        string             `json:"image_path"`           // 题图访问路径
-	Options          []theory.Option    `json:"options"`              // 选项列表
-	BlankCount       int                `json:"blank_count"`          // 填空题空格数量
-	Score            float64            `json:"score"`                // 本题分值
-	UserAnswer       *theory.UserAnswer `json:"user_answer"`          // 学员作答（未作答为 null）
-	Answered         bool               `json:"answered"`             // 是否已作答
-	AnswerAt         string             `json:"answer_at"`            // 最后作答时间
-	Answer           *theory.Answer     `json:"answer,omitempty"`     // 标准答案（已揭晓时返回）
+	ID               string             `json:"id"`                    // 练习题目主键 UUID
+	QuestionID       string             `json:"question_id"`           // 来源试题 ID
+	Sort             int                `json:"sort"`                  // 题号顺序（从 1 开始）
+	QuestionType     int                `json:"question_type"`         // 题型代码
+	QuestionTypeName string             `json:"question_type_name"`    // 题型中文名称
+	KnowledgeName    string             `json:"knowledge_name"`        // 知识点名称
+	Stem             string             `json:"stem"`                  // 题干内容
+	ImageFileID      *string            `json:"image_file_id"`         // 题图文件 ID
+	ImagePath        string             `json:"image_path"`            // 题图访问路径
+	Options          []theory.Option    `json:"options"`               // 选项列表
+	BlankCount       int                `json:"blank_count"`           // 填空题空格数量
+	Score            float64            `json:"score"`                 // 本题分值
+	UserAnswer       *theory.UserAnswer `json:"user_answer"`           // 学员作答（未作答为 null）
+	Answered         bool               `json:"answered"`              // 是否已作答
+	AnswerAt         string             `json:"answer_at"`             // 最后作答时间
+	Answer           *theory.Answer     `json:"answer,omitempty"`      // 标准答案（已揭晓时返回）
 	AnswerText       string             `json:"answer_text,omitempty"` // 标准答案易读文本（已揭晓时返回）
-	Analysis         string             `json:"analysis,omitempty"`   // 题目解析（已揭晓时返回）
-	IsCorrect        *bool              `json:"is_correct,omitempty"` // 是否答对（已揭晓时返回）
-	GotScore         *float64           `json:"got_score,omitempty"`  // 本题实得分（已揭晓时返回）
+	Analysis         string             `json:"analysis,omitempty"`    // 题目解析（已揭晓时返回）
+	IsCorrect        *bool              `json:"is_correct,omitempty"`  // 是否答对（已揭晓时返回）
+	GotScore         *float64           `json:"got_score,omitempty"`   // 本题实得分（已揭晓时返回）
 }
 
 // PracticeDetailDTO 练习完整详情（含倒计时、正确率、进度统计与全部题目）。
@@ -460,7 +460,7 @@ func (s *TheoryPracticeService) StartBankPractice(ctx context.Context, principal
 		return nil, err
 	}
 
-	practiceID := uuid.NewString()
+	practiceID := idgen.New()
 	now := time.Now()
 	pQuestions := make([]model.PracticeQuestion, 0, len(selected))
 	var totalCents int64
@@ -627,7 +627,7 @@ func (s *TheoryPracticeService) StartMockPractice(ctx context.Context, principal
 		return nil, err
 	}
 
-	practiceID := uuid.NewString()
+	practiceID := idgen.New()
 	pQuestions := make([]model.PracticeQuestion, 0, len(picks))
 	for i, item := range picks {
 		q, ok := qByID[item.questionID]
@@ -1168,7 +1168,7 @@ func buildPracticeQuestionRow(practiceID string, sortNo int, q model.Question, s
 		imgPath = filePaths[*q.ImageFileID]
 	}
 	return model.PracticeQuestion{
-		ID:              uuid.NewString(),
+		ID:              idgen.New(),
 		PracticeID:      practiceID,
 		QuestionID:      q.QuestionID,
 		QuestionSort:    sortNo,

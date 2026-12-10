@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -101,7 +101,7 @@ func (r *DeptRepo) CountChildren(ctx context.Context, parentID string) (int64, e
 func (r *DeptRepo) Create(ctx context.Context, dept *model.Dept) error {
 	now := time.Now()
 	if dept.DeptID == "" {
-		dept.DeptID = uuid.NewString()
+		dept.DeptID = idgen.New()
 	}
 	if dept.CreateAt.IsZero() {
 		dept.CreateAt = now

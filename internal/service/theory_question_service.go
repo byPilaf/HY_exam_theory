@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"exam-theory/internal/idgen"
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
@@ -241,7 +242,7 @@ func (s *TheoryBankService) saveQuestion(ctx context.Context, in QuestionSaveInp
 					return WrapBizError("计算知识点排序号失败", sortErr)
 				}
 				newK := &model.Knowledge{
-					KnowledgeID:   uuid.NewString(),
+					KnowledgeID:   idgen.New(),
 					BankID:        bankID,
 					KnowledgeName: knowledgeName,
 					KnowledgeSort: nextSort,
@@ -285,7 +286,7 @@ func (s *TheoryBankService) saveQuestion(ctx context.Context, in QuestionSaveInp
 			Analysis:        analysis,
 		}
 		if questionID == "" {
-			row.QuestionID = uuid.NewString()
+			row.QuestionID = idgen.New()
 			if e := s.questions.Create(ctx, row); e != nil {
 				return WrapBizError("新增试题失败", e)
 			}

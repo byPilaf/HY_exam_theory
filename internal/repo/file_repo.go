@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 )
 
@@ -46,7 +46,7 @@ func (r *FileRepo) GetByHash(ctx context.Context, fileHash string) (*model.File,
 // Create 写入文件元数据记录，自动补全 UUID 与上传时间。
 func (r *FileRepo) Create(ctx context.Context, file *model.File) error {
 	if file.FileID == "" {
-		file.FileID = uuid.NewString()
+		file.FileID = idgen.New()
 	}
 	if file.CreateAt.IsZero() {
 		file.CreateAt = time.Now()

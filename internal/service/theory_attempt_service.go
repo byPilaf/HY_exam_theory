@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"exam-theory/internal/db"
+	"exam-theory/internal/idgen"
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
@@ -320,7 +321,7 @@ func (s *TheoryAttemptService) StartAttempt(ctx context.Context, principal port.
 	if err != nil {
 		return nil, WrapBizError("构造答卷试卷元数据快照失败", err)
 	}
-	preparedAttemptID := uuid.NewString()
+	preparedAttemptID := idgen.New()
 	preparedQuestions, err := drawAttemptQuestions(def, preparedAttemptID)
 	if err != nil {
 		return nil, err
@@ -798,7 +799,7 @@ func (s *TheoryAttemptService) ensureParticipantForOpenExam(ctx context.Context,
 			userCode = principal.UserID
 		}
 		newP := &model.ExamParticipant{
-			ParticipantID:  uuid.NewString(),
+			ParticipantID:  idgen.New(),
 			ExamID:         lockedExam.ExamID,
 			UserID:         principal.UserID,
 			IdentityNo:     upperID,
@@ -959,7 +960,7 @@ func drawAttemptQuestions(def theory.Paper, attemptID string) ([]model.AttemptQu
 			imgFileID = &s
 		}
 		rows = append(rows, model.AttemptQuestion{
-			ID:              uuid.NewString(),
+			ID:              idgen.New(),
 			AttemptID:       attemptID,
 			QuestionID:      item.fq.QuestionID.String(),
 			QuestionSort:    i + 1,

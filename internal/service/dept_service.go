@@ -9,7 +9,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 )
 
 // DeptService 精简版部门树管理业务服务。
@@ -137,7 +137,7 @@ func (s *DeptService) Create(ctx context.Context, input CreateDeptInput) (*DeptD
 	}
 
 	dept := &model.Dept{
-		DeptID:   uuid.NewString(),
+		DeptID:   idgen.New(),
 		ParentID: parentID,
 		DeptName: deptName,
 		DeptSort: input.DeptSort,

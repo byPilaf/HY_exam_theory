@@ -11,7 +11,7 @@ import (
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -221,7 +221,7 @@ func (s *UserService) Create(ctx context.Context, operator port.Principal, input
 	}
 
 	user := &model.User{
-		UserID:       uuid.NewString(),
+		UserID:       idgen.New(),
 		Source:       model.UserSourceLocal,
 		IdentityNo:   identityNo,
 		Account:      account,

@@ -9,7 +9,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -162,7 +162,7 @@ func (r *PracticeRepo) ListRunningBankPractices(ctx context.Context, userID, ban
 func (r *PracticeRepo) Create(ctx context.Context, p *model.Practice) error {
 	now := time.Now()
 	if p.PracticeID == "" {
-		p.PracticeID = uuid.NewString()
+		p.PracticeID = idgen.New()
 	}
 	if p.StartAt.IsZero() {
 		p.StartAt = now
@@ -184,7 +184,7 @@ func (r *PracticeRepo) CreateQuestionsBatch(ctx context.Context, items []model.P
 	}
 	for i := range items {
 		if items[i].ID == "" {
-			items[i].ID = uuid.NewString()
+			items[i].ID = idgen.New()
 		}
 	}
 	return r.DB(ctx).CreateInBatches(items, batchSize).Error

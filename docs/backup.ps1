@@ -24,7 +24,7 @@ $LastShaFile = Join-Path $GitDir ".last-main-commit"
 
 function Invoke-BackupGit {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$GitArgs)
-    & git --git-dir=$GitDir --work-tree=$WorkTree @GitArgs
+    & git -C $WorkTree --git-dir=$GitDir --work-tree=$WorkTree @GitArgs
 }
 
 function Invoke-MainGit {

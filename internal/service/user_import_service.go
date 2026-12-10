@@ -10,7 +10,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -121,7 +121,7 @@ func (s *UserService) ImportFromExcel(ctx context.Context, operator port.Princip
 			return nil, WrapBizError(fmt.Sprintf("第 %d 行密码加密失败", item.row), err)
 		}
 		usersToCreate = append(usersToCreate, model.User{
-			UserID:       uuid.NewString(),
+			UserID:       idgen.New(),
 			Source:       model.UserSourceLocal,
 			IdentityNo:   item.identityNo,
 			Account:      item.account,

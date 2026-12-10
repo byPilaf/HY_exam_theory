@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -66,7 +66,7 @@ func (r *BankRepo) ExistsByName(ctx context.Context, name, excludeBankID string)
 func (r *BankRepo) Create(ctx context.Context, bank *model.Bank) error {
 	now := time.Now()
 	if bank.BankID == "" {
-		bank.BankID = uuid.NewString()
+		bank.BankID = idgen.New()
 	}
 	if bank.CreateAt.IsZero() {
 		bank.CreateAt = now

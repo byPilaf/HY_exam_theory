@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -91,7 +91,7 @@ func (r *UserRegisterRepo) FindForLoginHint(ctx context.Context, accountOrIdenti
 func (r *UserRegisterRepo) Create(ctx context.Context, reg *model.UserRegister) error {
 	now := time.Now()
 	if reg.RegisterID == "" {
-		reg.RegisterID = uuid.NewString()
+		reg.RegisterID = idgen.New()
 	}
 	reg.IdentityNo = strings.ToUpper(strings.TrimSpace(reg.IdentityNo))
 	if reg.CreateAt.IsZero() {

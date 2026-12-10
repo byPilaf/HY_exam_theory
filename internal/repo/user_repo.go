@@ -9,7 +9,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/internal/port"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -278,7 +278,7 @@ func (r *UserRepo) CountAdmins(ctx context.Context, activeOnly bool) (int64, err
 func (r *UserRepo) Create(ctx context.Context, user *model.User) error {
 	now := time.Now()
 	if user.UserID == "" {
-		user.UserID = uuid.NewString()
+		user.UserID = idgen.New()
 	}
 	user.IdentityNo = strings.ToUpper(strings.TrimSpace(user.IdentityNo))
 	if user.TokenVersion <= 0 {
@@ -302,7 +302,7 @@ func (r *UserRepo) CreateInBatches(ctx context.Context, users []model.User, batc
 	now := time.Now()
 	for i := range users {
 		if users[i].UserID == "" {
-			users[i].UserID = uuid.NewString()
+			users[i].UserID = idgen.New()
 		}
 		users[i].IdentityNo = strings.ToUpper(strings.TrimSpace(users[i].IdentityNo))
 		if users[i].TokenVersion <= 0 {
@@ -413,7 +413,7 @@ func (r *UserRepo) EnsureInitAdmin(ctx context.Context, account, password, name 
 		name = "系统管理员"
 	}
 	user := &model.User{
-		UserID:       uuid.NewString(),
+		UserID:       idgen.New(),
 		Source:       model.UserSourceLocal,
 		Account:      account,
 		PasswordHash: string(hash),

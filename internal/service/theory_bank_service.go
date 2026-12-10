@@ -12,7 +12,7 @@ import (
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 )
 
 // TheoryBankService 题库、知识点、试题与 Excel 批量导入业务服务。
@@ -188,7 +188,7 @@ func (s *TheoryBankService) CreateBank(ctx context.Context, in BankSaveInput) (*
 			return NewBizError("题库名称已存在")
 		}
 		created = model.Bank{
-			BankID:     uuid.NewString(),
+			BankID:     idgen.New(),
 			BankName:   name,
 			BankDetail: detail,
 		}

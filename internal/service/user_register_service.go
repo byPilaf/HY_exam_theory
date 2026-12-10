@@ -10,7 +10,7 @@ import (
 	"exam-theory/internal/port"
 	"exam-theory/internal/repo"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -257,7 +257,7 @@ func (s *UserRegisterService) Register(ctx context.Context, input RegisterInput)
 		}
 
 		reg := &model.UserRegister{
-			RegisterID:   uuid.NewString(),
+			RegisterID:   idgen.New(),
 			Account:      account,
 			IdentityNo:   identityNo,
 			PasswordHash: string(hash),
@@ -416,7 +416,7 @@ func (s *UserRegisterService) Approve(ctx context.Context, operator port.Princip
 		}
 
 		user := &model.User{
-			UserID:       uuid.NewString(),
+			UserID:       idgen.New(),
 			Source:       model.UserSourceLocal,
 			IdentityNo:   reg.IdentityNo,
 			Account:      reg.Account,

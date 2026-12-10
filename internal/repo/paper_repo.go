@@ -8,7 +8,7 @@ import (
 	"exam-theory/internal/model"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -108,7 +108,7 @@ func (r *PaperRepo) List(ctx context.Context, filter PaperListFilter) (*PageResu
 func (r *PaperRepo) Create(ctx context.Context, paper *model.Paper) error {
 	now := time.Now()
 	if paper.PaperID == "" {
-		paper.PaperID = uuid.NewString()
+		paper.PaperID = idgen.New()
 	}
 	if paper.CreateAt.IsZero() {
 		paper.CreateAt = now
@@ -165,7 +165,7 @@ func (r *PaperRepo) CreateQuestionsBatch(ctx context.Context, items []model.Pape
 	now := time.Now()
 	for i := range items {
 		if items[i].ID == "" {
-			items[i].ID = uuid.NewString()
+			items[i].ID = idgen.New()
 		}
 		if items[i].CreateAt.IsZero() {
 			items[i].CreateAt = now
@@ -182,7 +182,7 @@ func (r *PaperRepo) CreateRulesBatch(ctx context.Context, rules []model.PaperRul
 	now := time.Now()
 	for i := range rules {
 		if rules[i].RuleID == "" {
-			rules[i].RuleID = uuid.NewString()
+			rules[i].RuleID = idgen.New()
 		}
 		if rules[i].CreateAt.IsZero() {
 			rules[i].CreateAt = now

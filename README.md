@@ -85,14 +85,6 @@ exam-theory/
 │   └── gentemplate/main.go     # 静态导入样例生成工具
 ├── conf/
 │   └── config.example.yaml     # 通用配置模板（本机复制为 dev.yaml，生产可复制为 prod.yaml 等）
-├── docs/
-│   ├── PLAN.md                 # 分阶段研发计划与验收清单
-│   ├── ENGINEERING_PATTERNS.md # 核心工程设计与算法实战教程
-│   └── apifox/
-│       ├── exam-theory.openapi.json # 完整 OpenAPI 3.0 接口契约文档（80 路由 / 62 Schema）
-│       └── sync_apifox.mjs          # 一键同步至 Apifox 脚本
-├── static/
-│   └── debug/index.html        # 零构建单文件联调原型页（访问 /debug）
 ├── internal/
 │   ├── api/                    # HTTP 处理器、统一响应信封、JWT/角色中间件与路由装配
 │   ├── auth/                   # 独立模式 LocalJWTAuth 实现
@@ -120,7 +112,7 @@ exam-theory/
 cp conf/config.example.yaml conf/dev.yaml
 ```
 
-仅敏感密码与密钥支持通过环境变量覆盖：`EXAM_THEORY_DATABASE_PASSWORD`、`EXAM_THEORY_AUTH_JWT_SECRET`、`EXAM_THEORY_AUTH_INIT_ADMIN_PASSWORD`（其余配置项统一以 YAML 文件为准）。生产 `release` 模式将强制阻断空密钥或弱密钥（`< 32` 字节 / 默认占位值），并隐藏接口响应中的底层 `error` 详情；`/debug` 联调页仅在 `--conf=dev` 环境下开放。
+仅敏感密码与密钥支持通过环境变量覆盖：`EXAM_THEORY_DATABASE_PASSWORD`、`EXAM_THEORY_AUTH_JWT_SECRET`、`EXAM_THEORY_AUTH_INIT_ADMIN_PASSWORD`（其余配置项统一以 YAML 文件为准）。生产 `release` 模式将强制阻断空密钥或弱密钥（`< 32` 字节 / 默认占位值），并隐藏接口响应中的底层 `error` 详情。
 
 ### 3.2 启动服务与运行测试
 
@@ -142,11 +134,9 @@ go run ./cmd/server --conf=dev
    - **超时自动交卷协程**：自动判分结算已到达 `deadline_at` 的进行中正式答卷；
    - **模拟练习超时结算协程**：自动判分结算已到达 `deadline_at` 的进行中模拟练习。
 
-### 3.3 健康检查、联调原型页与接口文档
+### 3.3 健康检查
 
 - **健康检查**：`GET http://127.0.0.1:9100/health`，返回服务在线状态与当前运行模式（`standalone` / `component`）。
-- **轻量级联调原型页**：`http://127.0.0.1:9100/debug`（单文件 `static/debug/index.html`，无需前端构建），支持登录/注册审批、部门人员、题库导入、组卷预览、考核二维码、在线答题、成绩导出与理论练习全链路自测。
-- **OpenAPI 3.0 接口文档**：`docs/apifox/exam-theory.openapi.json`（覆盖全部 80 个接口与 62 个 Schema，可直接导入 Apifox / Swagger / Postman）；配合 `node docs/apifox/sync_apifox.mjs` 可一键覆盖同步至 Apifox 项目。
 
 ---
 

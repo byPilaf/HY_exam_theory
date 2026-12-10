@@ -8,7 +8,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -146,7 +146,7 @@ func (r *ExamParticipantRepo) CreateInBatches(ctx context.Context, items []model
 	now := time.Now()
 	for i := range items {
 		if items[i].ParticipantID == "" {
-			items[i].ParticipantID = uuid.NewString()
+			items[i].ParticipantID = idgen.New()
 		}
 		items[i].IdentityNo = strings.ToUpper(strings.TrimSpace(items[i].IdentityNo))
 		if items[i].CreateAt.IsZero() {
@@ -338,7 +338,7 @@ func (r *ExamParticipantRepo) findByExamAndPrincipal(ctx context.Context, examID
 func (r *ExamParticipantRepo) CreateOne(ctx context.Context, p *model.ExamParticipant) error {
 	now := time.Now()
 	if p.ParticipantID == "" {
-		p.ParticipantID = uuid.NewString()
+		p.ParticipantID = idgen.New()
 	}
 	p.IdentityNo = strings.ToUpper(strings.TrimSpace(p.IdentityNo))
 	if p.CreateAt.IsZero() {

@@ -7,7 +7,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -155,7 +155,7 @@ func (r *ExamRepo) List(ctx context.Context, filter ExamListFilter) (*PageResult
 func (r *ExamRepo) Create(ctx context.Context, exam *model.Exam) error {
 	now := time.Now()
 	if exam.ExamID == "" {
-		exam.ExamID = uuid.NewString()
+		exam.ExamID = idgen.New()
 	}
 	if exam.CreateAt.IsZero() {
 		exam.CreateAt = now

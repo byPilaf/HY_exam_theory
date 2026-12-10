@@ -8,7 +8,7 @@ import (
 
 	"exam-theory/internal/model"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"gorm.io/gorm"
 )
 
@@ -106,7 +106,7 @@ func (r *KnowledgeRepo) NextSort(ctx context.Context, bankID string) (int, error
 func (r *KnowledgeRepo) Create(ctx context.Context, k *model.Knowledge) error {
 	now := time.Now()
 	if k.KnowledgeID == "" {
-		k.KnowledgeID = uuid.NewString()
+		k.KnowledgeID = idgen.New()
 	}
 	if k.CreateAt.IsZero() {
 		k.CreateAt = now
@@ -125,7 +125,7 @@ func (r *KnowledgeRepo) CreateBatch(ctx context.Context, list []model.Knowledge)
 	now := time.Now()
 	for i := range list {
 		if list[i].KnowledgeID == "" {
-			list[i].KnowledgeID = uuid.NewString()
+			list[i].KnowledgeID = idgen.New()
 		}
 		if list[i].CreateAt.IsZero() {
 			list[i].CreateAt = now

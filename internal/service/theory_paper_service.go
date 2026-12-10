@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"exam-theory/internal/db"
+	"exam-theory/internal/idgen"
 	"exam-theory/internal/model"
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
@@ -230,7 +231,7 @@ func (s *TheoryPaperService) savePaper(ctx context.Context, in PaperSaveInput, i
 		}
 
 		if !isEdit {
-			row.PaperID = uuid.NewString()
+			row.PaperID = idgen.New()
 			if err := s.papers.Create(ctx, row); err != nil {
 				return WrapBizError("创建试卷失败", err)
 			}

@@ -16,7 +16,7 @@ import (
 	"exam-theory/internal/repo"
 	"exam-theory/pkg/theory"
 
-	"github.com/google/uuid"
+	"exam-theory/internal/idgen"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -320,7 +320,7 @@ func (s *TheoryBankService) ImportBankExcel(ctx context.Context, bankID, bankNam
 				return NewBizError("题库名称已存在，如需追加试题请在该题库中导入")
 			}
 			newBank := &model.Bank{
-				BankID:     uuid.NewString(),
+				BankID:     idgen.New(),
 				BankName:   name,
 				BankDetail: detail,
 			}
@@ -383,7 +383,7 @@ func (s *TheoryBankService) ImportBankExcel(ctx context.Context, bankID, bankNam
 			if item.Knowledge != "" {
 				id, ok := knowledgeIDByName[item.Knowledge]
 				if !ok {
-					id = uuid.NewString()
+					id = idgen.New()
 					newKnowledges = append(newKnowledges, model.Knowledge{
 						KnowledgeID:   id,
 						BankID:        bank.BankID,
@@ -412,7 +412,7 @@ func (s *TheoryBankService) ImportBankExcel(ctx context.Context, bankID, bankNam
 			}
 
 			newQuestions = append(newQuestions, model.Question{
-				QuestionID:      uuid.NewString(),
+				QuestionID:      idgen.New(),
 				BankID:          bank.BankID,
 				QuestionType:    int16(item.Type),
 				KnowledgeID:     kID,
