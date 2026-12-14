@@ -36,7 +36,8 @@ type ServerConfig struct {
 	ReadTimeoutSec  int    `mapstructure:"read_timeout_sec"`  // 请求读取超时（秒）
 	WriteTimeoutSec int    `mapstructure:"write_timeout_sec"` // 响应写入超时（秒）
 	PublicBaseURL   string `mapstructure:"public_base_url"`   // 对外访问根地址（用于生成扫码直考二维码链接，如 https://exam.example.com）
-	WebDir          string `mapstructure:"web_dir"`           // 前端打包静态资源根目录（默认 ./static/web，挂载在根路径 /）
+	WebDir          string `mapstructure:"web_dir"`           // 前端打包静态资源根目录（默认 ./static/exam）
+	WebPrefix       string `mapstructure:"web_prefix"`        // 前端静态资源挂载 URL 前缀（默认 /exam；设为 / 表示挂载在根路径）
 }
 
 // IsReleaseMode 判断 Gin 是否运行在生产 release 模式（忽略大小写与首尾空白）。
@@ -157,7 +158,10 @@ func (c *Config) applyDefaults() {
 		c.Server.WriteTimeoutSec = 60
 	}
 	if strings.TrimSpace(c.Server.WebDir) == "" {
-		c.Server.WebDir = "./static/web"
+		c.Server.WebDir = "./static/exam"
+	}
+	if strings.TrimSpace(c.Server.WebPrefix) == "" {
+		c.Server.WebPrefix = "/exam"
 	}
 	if c.Database.Driver == "" {
 		c.Database.Driver = "postgres"

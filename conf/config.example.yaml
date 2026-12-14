@@ -11,7 +11,8 @@ server:
   read_timeout_sec: 30
   write_timeout_sec: 60
   public_base_url: "" # 对外访问根地址（可选，如 https://exam.example.com；为空时自动回退为当前请求 Host）
-  web_dir: "./static/web" # 前端构建产物静态目录（挂载在根路径 /，支持 SPA History 路由回退）
+  web_dir: "./static/exam" # 前端构建产物静态目录
+  web_prefix: "/exam" # 前端访问 URL 前缀（与前端构建 base 保持一致；设为 / 时挂载在根路径）
 
 database:
   # postgres（PG 14）| opengauss（OpenGauss 6.0.6 PG兼容模式）| mysql（预留）

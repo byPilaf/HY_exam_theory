@@ -79,6 +79,18 @@ if ($apifoxStaged) {
     Invoke-BackupGit rm -r --cached --quiet -- docs/apifox/
 }
 
+# 3.1 Force-stage static/debug/ only (other files under static/ remain ignored)
+if (Test-Path (Join-Path $WorkTree "static\debug")) {
+    Invoke-BackupGit add -A -f -- static/debug/
+    if ($LASTEXITCODE -ne 0) { throw "git add static/debug/ failed." }
+}
+
+# Safety guard: ensure static/ files outside static/debug/ are never staged
+$staticNonDebugStaged = Invoke-BackupGit ls-files --cached -- static/ ':!static/debug/'
+if ($staticNonDebugStaged) {
+    Invoke-BackupGit rm -r --cached --quiet -- static/ ':!static/debug/'
+}
+
 if ($DryRun) {
     Write-Host "[backup] Dry-run staged files:" -ForegroundColor Yellow
     Invoke-BackupGit status -s

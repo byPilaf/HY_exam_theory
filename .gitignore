@@ -22,6 +22,9 @@ api-spec/
 **/apifox.local.json
 *secret*.json
 
+# 前端打包产物与本地静态页（主仓库不追踪）
+/static/
+
 # IDE
 .vscode/
 .idea/

@@ -42,6 +42,7 @@ database:
 	// 非敏感字段：应被忽略
 	t.Setenv("EXAM_THEORY_SERVER_PORT", "9999")
 	t.Setenv("EXAM_THEORY_SERVER_WEB_DIR", "./custom/web")
+	t.Setenv("EXAM_THEORY_SERVER_WEB_PREFIX", "/custom")
 
 	cfg, err := LoadByName("envtest")
 	if err != nil {
@@ -62,8 +63,11 @@ database:
 	if cfg.Server.Port != 9100 {
 		t.Errorf("非敏感字段 server.port 不应被环境变量覆盖，期望 9100，实际 %d", cfg.Server.Port)
 	}
-	if cfg.Server.WebDir != "./static/web" {
-		t.Errorf("非敏感字段 server.web_dir 不应被环境变量覆盖，期望 ./static/web，实际 %q", cfg.Server.WebDir)
+	if cfg.Server.WebDir != "./static/exam" {
+		t.Errorf("非敏感字段 server.web_dir 不应被环境变量覆盖，期望 ./static/exam，实际 %q", cfg.Server.WebDir)
+	}
+	if cfg.Server.WebPrefix != "/exam" {
+		t.Errorf("非敏感字段 server.web_prefix 不应被环境变量覆盖，期望 /exam，实际 %q", cfg.Server.WebPrefix)
 	}
 	if cfg.DebugPageEnabled() {
 		t.Errorf("非 dev 配置名不应开启 debug 页")

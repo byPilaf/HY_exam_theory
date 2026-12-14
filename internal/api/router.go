@@ -83,7 +83,7 @@ func NewEngine(deps RouterDeps) *gin.Engine {
 	})
 
 	RegisterRoutes(r.Group("/api"), deps)
-	registerWebStaticRoutes(r, deps.Config.Server.WebDir, publicPrefix)
+	registerWebStaticRoutes(r, deps.Config.Server.WebDir, deps.Config.Server.WebPrefix, publicPrefix)
 	return r
 }
 
@@ -297,10 +297,26 @@ func staticUploadSecurityHeaders() gin.HandlerFunc {
 	}
 }
 
-// registerWebStaticRoutes 将前端构建产物目录挂载到根路径 /，支持静态文件直出与 SPA History 路由回退。
+// normalizeWebPrefix 规范化前端挂载前缀：空串或 "/" 返回 "/"，其余返回 "/xxx" 形式（无末尾斜杠）。
+func normalizeWebPrefix(webPrefix string) string {
+	cleaned := strings.TrimSpace(webPrefix)
+	if cleaned == "" || cleaned == "/" {
+		return "/"
+	}
+	cleaned = path.Clean("/" + cleaned)
+	cleaned = strings.TrimRight(cleaned, "/")
+	if cleaned == "" {
+		return "/"
+	}
+	return cleaned
+}
+
+// registerWebStaticRoutes 将前端构建产物目录挂载到指定前缀（默认 /exam，也支持 /），支持静态文件直出与 SPA History 路由回退。
+// 当挂载在子前缀（如 /exam）时，访问 / 或 /exam 会自动重定向到 /exam/（保留查询参数）。
 // 保留 /api、静态上传前缀与 /debug 等后端路径不回退到 index.html，避免接口 404 误返回 HTML 或绕过 /debug 开关。
-func registerWebStaticRoutes(r *gin.Engine, webDir string, uploadPrefix string) {
+func registerWebStaticRoutes(r *gin.Engine, webDir string, webPrefix string, uploadPrefix string) {
 	webDir = strings.TrimSpace(webDir)
+	prefix := normalizeWebPrefix(webPrefix)
 	uploadPrefix = strings.TrimRight(strings.TrimSpace(uploadPrefix), "/")
 	if uploadPrefix == "" {
 		uploadPrefix = "/uploads"
@@ -314,7 +330,8 @@ func registerWebStaticRoutes(r *gin.Engine, webDir string, uploadPrefix string) 
 	}
 
 	r.NoRoute(func(c *gin.Context) {
-		reqPath := path.Clean("/" + c.Request.URL.Path)
+		rawPath := c.Request.URL.Path
+		reqPath := path.Clean("/" + rawPath)
 
 		// 后端 API 路由未命中时统一返回 JSON 404，绝不回退到前端 HTML。
 		if hasPathPrefix(reqPath, "/api") {
@@ -334,7 +351,26 @@ func registerWebStaticRoutes(r *gin.Engine, webDir string, uploadPrefix string) 
 			return
 		}
 
-		relPath := strings.TrimPrefix(reqPath, "/")
+		var relPath string
+		if prefix == "/" {
+			relPath = strings.TrimPrefix(reqPath, "/")
+		} else {
+			// 子前缀模式下：访问 / 或 /exam（无尾斜杠）重定向到 /exam/ 并保留查询参数。
+			if rawPath == "" || rawPath == "/" || rawPath == prefix {
+				target := prefix + "/"
+				if c.Request.URL.RawQuery != "" {
+					target += "?" + c.Request.URL.RawQuery
+				}
+				c.Redirect(http.StatusFound, target)
+				return
+			}
+			if !hasPathPrefix(reqPath, prefix) {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			relPath = strings.TrimPrefix(strings.TrimPrefix(reqPath, prefix), "/")
+		}
+
 		if relPath != "" {
 			if target, ok := safeJoinUnderRoot(absRoot, relPath); ok {
 				if info, err := os.Stat(target); err == nil && !info.IsDir() {
@@ -354,7 +390,7 @@ func registerWebStaticRoutes(r *gin.Engine, webDir string, uploadPrefix string) 
 			}
 		}
 
-		// SPA History 路由回退到 index.html（如 /、/login、/exam/join?entry_code=...）。
+		// SPA History 路由回退到 index.html（如 /exam/、/exam/join?entry_code=...）。
 		indexPath := filepath.Join(absRoot, "index.html")
 		if info, err := os.Stat(indexPath); err != nil || info.IsDir() {
 			c.Status(http.StatusNotFound)
