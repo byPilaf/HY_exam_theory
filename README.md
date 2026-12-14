@@ -265,16 +265,12 @@ flowchart TD
 
     C -- "2 随机试题" --> G["校验每条规则(题型/知识点/默认分/抽题数/每题分值)"]
     G --> H["校验 sum(pick_count * Cents(score_each)) == Cents(试卷总分)"]
-    H --> I["加载题库轻量题池 → 匈牙利二分图最大匹配 Draw(rules, pool, nil)"]
+    H --> I["加载题库轻量题池 → 二分图最大匹配 Draw(rules, pool, nil)"]
     I -- "无法无重复抽满" --> J["精准定位第 N 条规则题量不足并拦截"]
     I -- "可行性通过" --> K["事务内保存 paper + paper_rule 规则"]
 ```
 
-- **为什么用匈牙利算法（二分图最大匹配）？**
-  当多条抽题规则条件存在重叠（如规则 1 抽任意单选、规则 2 抽安全知识点单选），简单贪心顺序抽题可能被前一条规则抢走稀缺题导致误报“题量不足”；二分图最大匹配会通过协商换座确保**只要数学上存在合法不重复抽法，就一定能抽出来**。
-- **保存校验与开考抽题的一鱼两吃**：
-  - 保存试卷时传 `rng = nil` 做确定性可行性验证；
-  - 预览（`/paper/preview`）或考生开考时传独立加密随机源 `rng` 洗牌候选池，实现**千人千卷**；若所有规则均无题目余量，预览接口会返回 `has_surplus: false` 及同卷风险提示。
+
 
 ---
 
@@ -442,42 +438,45 @@ flowchart TD
   ```json
   { "code": 1, "message": "操作成功", "data": {} }
   ```
+
   - `code = 1`：业务成功；`code = -1`：业务/参数校验失败（非 `release` 模式附带 `error` 调试详情，生产 `release` 模式隐藏底层 `error` 并写入 Zap 日志）；`code = -2`：未登录或 Token 失效。
+
 - **鉴权方式**：支持 `Authorization: Bearer <token>`、`Header: token`、以及 `Query: token`（推荐用于浏览器直接下载模板/成绩单/二维码图片）。
+
 - **时间与分页**：时间字段统一 `YYYY-MM-DD HH:mm:ss`；分页入参 `{page, page_size}`，出参 `{list, total, page, page_size}`。
 
 ### 6.2 已实现接口清单
 
-| 模块             | 接口路径                                                                     | 角色权限          | 说明                                                     |
-|:---------------- |:---------------------------------------------------------------------------- |:-----------------:|:-------------------------------------------------------- |
-| **系统状态**     | `GET /health`                                                                | 公开              | 服务健康检查与运行模式                                   |
-| **认证与个人**   | `POST /api/auth/login`                                                       | 公开              | 账号/证件号登录（含待审/驳回状态提示）                   |
-|                  | `POST /api/auth/register`                                                    | 公开              | 自助注册提交（支持驳回后覆盖重提）                       |
-|                  | `POST /api/auth/dept/tree`                                                   | 公开              | 获取公开部门树（供注册页选择）                           |
-|                  | `GET /api/auth/me`、`POST /api/auth/password`                                | 已登录            | 获取当前身份 / 修改本人密码                              |
-| **通用文件**     | `POST /api/upload_file`                                                      | `admin`/`manager` | 题图图片上传（白名单 + 真实图片头校验 + SHA256 去重）    |
-| **部门管理**     | `POST /api/admin/dept/{tree,add,edit,del}`                                   | `admin`/`manager` | 多级部门树查询与维护                                     |
-| **人员管理**     | `POST /api/admin/user/{add,edit,del,list,info,status,reset_password,import}` | `admin`/`manager` | 人员 CRUD、启停、重置密码、Excel 导入                    |
-|                  | `GET /api/admin/user/import/template`                                        | `admin`/`manager` | 动态下载人员导入模板（附带当前部门树）                   |
-| **注册审批**     | `POST /api/admin/user/register/{list,approve,reject}`                        | `admin`/`manager` | 自助注册申请查询、通过创建账号与驳回                     |
+| 模块             | 接口路径                                                                     | 角色权限          | 说明                                                          |
+|:---------------- |:---------------------------------------------------------------------------- |:-----------------:|:------------------------------------------------------------- |
+| **系统状态**     | `GET /health`                                                                | 公开              | 服务健康检查与运行模式                                        |
+| **认证与个人**   | `POST /api/auth/login`                                                       | 公开              | 账号/证件号登录（含待审/驳回状态提示）                        |
+|                  | `POST /api/auth/register`                                                    | 公开              | 自助注册提交（支持驳回后覆盖重提）                            |
+|                  | `POST /api/auth/dept/tree`                                                   | 公开              | 获取公开部门树（供注册页选择）                                |
+|                  | `GET /api/auth/me`、`POST /api/auth/password`                                | 已登录            | 获取当前身份 / 修改本人密码                                   |
+| **通用文件**     | `POST /api/upload_file`                                                      | `admin`/`manager` | 题图图片上传（白名单 + 真实图片头校验 + SHA256 去重）         |
+| **部门管理**     | `POST /api/admin/dept/{tree,add,edit,del}`                                   | `admin`/`manager` | 多级部门树查询与维护                                          |
+| **人员管理**     | `POST /api/admin/user/{add,edit,del,list,info,status,reset_password,import}` | `admin`/`manager` | 人员 CRUD、启停、重置密码、Excel 导入                         |
+|                  | `GET /api/admin/user/import/template`                                        | `admin`/`manager` | 动态下载人员导入模板（附带当前部门树）                        |
+| **注册审批**     | `POST /api/admin/user/register/{list,approve,reject}`                        | `admin`/`manager` | 自助注册申请查询、通过创建账号与驳回                          |
 | **理论字典**     | `POST /api/admin/theory/meta`                                                | `admin`/`manager` | 题型、评定制、组卷模式、答卷/练习状态、交卷方式、准入模式字典 |
-| **题库管理**     | `POST /api/admin/theory/bank/{add,edit,del,list,info,import}`                | `admin`/`manager` | 题库维护、多维统计与 Excel 批量导入                      |
-|                  | `GET /api/admin/theory/bank/import/template`                                 | `admin`/`manager` | 下载题库批量导入 Excel 模板                              |
-| **知识点管理**   | `POST /api/admin/theory/knowledge/{add,edit,del,list}`                       | `admin`/`manager` | 题库下知识点增删改查                                     |
-| **试题管理**     | `POST /api/admin/theory/question/{add,edit,del,list,info}`                   | `admin`/`manager` | 4 种题型维护与多维筛选                                   |
-| **试卷管理**     | `POST /api/admin/theory/paper/{add,edit,del,list,info,preview}`              | `admin`/`manager` | 固定卷/随机卷组卷、可行性校验与试抽预览                  |
-| **考核与二维码** | `POST /api/admin/theory/exam/{add,edit,del,list,info,open}`                  | `admin`/`manager` | 考核场次维护、冻结试卷快照与开放开关                     |
-|                  | `POST /api/admin/theory/exam/{qrcode,refresh_code}`                          | `admin`/`manager` | 获取扫码链接/PNG Base64 二维码、刷新入口短码             |
-|                  | `GET /api/admin/theory/exam/qrcode/image`                                    | `admin`/`manager` | 直接预览或下载考核二维码 PNG 图片                        |
-| **考生名单**     | `POST /api/admin/theory/exam/participant/{list,add,del,import}`              | `admin`/`manager` | 勾选人员库/手工录入/Excel 导入与移除                     |
-|                  | `GET /api/admin/theory/exam/participant/import/template`                     | `admin`/`manager` | 下载考核考生名单导入 Excel 模板                          |
-| **监考与成绩**   | `POST /api/admin/theory/exam/collect`                                        | `admin`/`manager` | 监考一键强制收卷本场所有进行中答卷                       |
-|                  | `POST /api/admin/theory/record/{list,info,void,export}`                      | `admin`/`manager` | 答卷分页查询、逐题详情、作废重考与导出                   |
-|                  | `GET /api/admin/theory/record/export`                                        | `admin`/`manager` | Query 参数直链下载 Excel 成绩单                          |
-| **学员端考试**   | `POST /api/student/theory/meta`                                              | 已登录            | 学员端固定字典                                           |
-|                  | `POST /api/student/theory/exam/resolve`                                      | 已登录            | 扫码短码解析（鉴权/名单/时间窗/状态机）                  |
-|                  | `POST /api/student/theory/list`                                              | 已登录            | 当前登录学员可参加的考核列表与成绩状态                   |
-|                  | `POST /api/student/theory/{start,info,answer,submit}`                        | 已登录            | 幂等开考、答卷详情与倒计时、单题保存、主动交卷           |
-| **学员端练习**   | `POST /api/student/theory/practice/{options,knowledge}`                      | 已登录            | 获取可选题库与模拟试卷、题库知识点与题量（含未分类）     |
-|                  | `POST /api/student/theory/practice/{bank/start,mock/start}`                  | 已登录            | 按筛选条件发起题库刷题 / 按试卷模板发起模拟考试          |
-|                  | `POST /api/student/theory/practice/{info,answer,finish,list}`                | 已登录            | 练习详情与解析揭晓、单题作答、结束交卷判分、历史分页     |
+| **题库管理**     | `POST /api/admin/theory/bank/{add,edit,del,list,info,import}`                | `admin`/`manager` | 题库维护、多维统计与 Excel 批量导入                           |
+|                  | `GET /api/admin/theory/bank/import/template`                                 | `admin`/`manager` | 下载题库批量导入 Excel 模板                                   |
+| **知识点管理**   | `POST /api/admin/theory/knowledge/{add,edit,del,list}`                       | `admin`/`manager` | 题库下知识点增删改查                                          |
+| **试题管理**     | `POST /api/admin/theory/question/{add,edit,del,list,info}`                   | `admin`/`manager` | 4 种题型维护与多维筛选                                        |
+| **试卷管理**     | `POST /api/admin/theory/paper/{add,edit,del,list,info,preview}`              | `admin`/`manager` | 固定卷/随机卷组卷、可行性校验与试抽预览                       |
+| **考核与二维码** | `POST /api/admin/theory/exam/{add,edit,del,list,info,open}`                  | `admin`/`manager` | 考核场次维护、冻结试卷快照与开放开关                          |
+|                  | `POST /api/admin/theory/exam/{qrcode,refresh_code}`                          | `admin`/`manager` | 获取扫码链接/PNG Base64 二维码、刷新入口短码                  |
+|                  | `GET /api/admin/theory/exam/qrcode/image`                                    | `admin`/`manager` | 直接预览或下载考核二维码 PNG 图片                             |
+| **考生名单**     | `POST /api/admin/theory/exam/participant/{list,add,del,import}`              | `admin`/`manager` | 勾选人员库/手工录入/Excel 导入与移除                          |
+|                  | `GET /api/admin/theory/exam/participant/import/template`                     | `admin`/`manager` | 下载考核考生名单导入 Excel 模板                               |
+| **监考与成绩**   | `POST /api/admin/theory/exam/collect`                                        | `admin`/`manager` | 监考一键强制收卷本场所有进行中答卷                            |
+|                  | `POST /api/admin/theory/record/{list,info,void,export}`                      | `admin`/`manager` | 答卷分页查询、逐题详情、作废重考与导出                        |
+|                  | `GET /api/admin/theory/record/export`                                        | `admin`/`manager` | Query 参数直链下载 Excel 成绩单                               |
+| **学员端考试**   | `POST /api/student/theory/meta`                                              | 已登录            | 学员端固定字典                                                |
+|                  | `POST /api/student/theory/exam/resolve`                                      | 已登录            | 扫码短码解析（鉴权/名单/时间窗/状态机）                       |
+|                  | `POST /api/student/theory/list`                                              | 已登录            | 当前登录学员可参加的考核列表与成绩状态                        |
+|                  | `POST /api/student/theory/{start,info,answer,submit}`                        | 已登录            | 幂等开考、答卷详情与倒计时、单题保存、主动交卷                |
+| **学员端练习**   | `POST /api/student/theory/practice/{options,knowledge}`                      | 已登录            | 获取可选题库与模拟试卷、题库知识点与题量（含未分类）          |
+|                  | `POST /api/student/theory/practice/{bank/start,mock/start}`                  | 已登录            | 按筛选条件发起题库刷题 / 按试卷模板发起模拟考试               |
+|                  | `POST /api/student/theory/practice/{info,answer,finish,list}`                | 已登录            | 练习详情与解析揭晓、单题作答、结束交卷判分、历史分页          |
